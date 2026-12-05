@@ -33,9 +33,9 @@ Do samych obliczeń i testów wystarczy `python -m pip install -e ".[dev]"`. Opc
 
 ## Wersja online i publikacja
 
-Repozytorium: https://github.com/{OWNER}/beam-inverse-identification. Aplikacja jest hostowana na Streamlit Community Cloud (D-028), więc do jej używania wystarczy przeglądarka i nie trzeba niczego instalować.
+Repozytorium: https://github.com/mACIEK0321/beam-inverse-identification. Aplikacja jest hostowana na Streamlit Community Cloud (D-028), więc do jej używania wystarczy przeglądarka i nie trzeba niczego instalować.
 
-Żeby wdrożyć aplikację od nowa, zaloguj się kontem GitHub na https://share.streamlit.io, wybierz **Create app**, a potem **Deploy a public app from GitHub**. Wskaż repozytorium `beam-inverse-identification`, gałąź `main` i plik `app.py`, a w **Advanced settings** ustaw Python 3.12. Zależności serwer instaluje z `requirements.txt`. Po każdym `git push` do `main` aplikacja aktualizuje się sama.
+Szybkie wdrożenie: [Deploy na Streamlit Cloud](https://share.streamlit.io/deploy?repository=mACIEK0321/beam-inverse-identification&branch=main&mainModule=app.py). Ręcznie: zaloguj się kontem GitHub na https://share.streamlit.io, wybierz **Create app**, a potem **Deploy a public app from GitHub**. Wskaż repozytorium `beam-inverse-identification`, gałąź `main` i plik `app.py`, a w **Advanced settings** ustaw Python 3.12. Zależności serwer instaluje z `requirements.txt`. Po każdym `git push` do `main` aplikacja aktualizuje się sama.
 
 Wersja online zawiera zbiory `data/` i modele bazowe z `artifacts/`. Modele wytrenowane w niej znikają przy restarcie serwera. Trwałą bibliotekę modeli daje uruchomienie lokalne.
 
