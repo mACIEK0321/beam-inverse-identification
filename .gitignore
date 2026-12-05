@@ -1,0 +1,24 @@
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+.eggs/
+build/
+dist/
+.pytest_cache/
+.ipynb_checkpoints/
+.venv/
+venv/
+
+# Generated data and base checkpoints are versioned so the hosted app works (D-028).
+# Per-user training runs and the model library stay local.
+artifacts/runs/
+artifacts/library/
+reports/runs/
+
+# OS / editors
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
+.streamlit/secrets.toml

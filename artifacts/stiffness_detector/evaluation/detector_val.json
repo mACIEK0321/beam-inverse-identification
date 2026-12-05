@@ -1,0 +1,125 @@
+{
+  "version": 1,
+  "checkpoint_sha1": "bea6d4f0cbdc376bc07d1e0b2aecaa8d60f2a4d6",
+  "split": "val",
+  "summary": {
+    "n_test": 4800,
+    "accuracy": 0.9870833333333333,
+    "macro_f1": 0.9866733950845846,
+    "sensitivity": 0.975,
+    "specificity": 0.9991666666666666,
+    "correct_zone_all_weakened": 0.975,
+    "confusion": [
+      [
+        2398,
+        0,
+        0,
+        0,
+        2
+      ],
+      [
+        2,
+        598,
+        0,
+        0,
+        0
+      ],
+      [
+        0,
+        0,
+        600,
+        0,
+        0
+      ],
+      [
+        3,
+        0,
+        0,
+        597,
+        0
+      ],
+      [
+        55,
+        0,
+        0,
+        0,
+        545
+      ]
+    ]
+  },
+  "noise_sweep": [
+    {
+      "noise_level": 0.0,
+      "n_test": 4800,
+      "accuracy": 0.9914583333333333,
+      "macro_f1": 0.991253899026464,
+      "sensitivity": 0.9829166666666667,
+      "specificity": 1.0,
+      "correct_zone_all_weakened": 0.9829166666666667
+    },
+    {
+      "noise_level": 0.01,
+      "n_test": 4800,
+      "accuracy": 0.9870833333333333,
+      "macro_f1": 0.9866733950845846,
+      "sensitivity": 0.975,
+      "specificity": 0.9991666666666666,
+      "correct_zone_all_weakened": 0.975
+    },
+    {
+      "noise_level": 0.03,
+      "n_test": 4800,
+      "accuracy": 0.90125,
+      "macro_f1": 0.903200137965183,
+      "sensitivity": 0.9570833333333333,
+      "specificity": 0.8566666666666667,
+      "correct_zone_all_weakened": 0.9458333333333333
+    },
+    {
+      "noise_level": 0.05,
+      "n_test": 4800,
+      "accuracy": 0.79,
+      "macro_f1": 0.8004283551867152,
+      "sensitivity": 0.9508333333333333,
+      "specificity": 0.6716666666666666,
+      "correct_zone_all_weakened": 0.9083333333333333
+    }
+  ],
+  "severity": [
+    {
+      "loss_from": 0.15,
+      "loss_to": 0.21999999999999997,
+      "n": 483,
+      "detected": 0.9130434782608695,
+      "correct_zone": 0.9130434782608695
+    },
+    {
+      "loss_from": 0.21999999999999997,
+      "loss_to": 0.29,
+      "n": 467,
+      "detected": 0.9764453961456103,
+      "correct_zone": 0.9764453961456103
+    },
+    {
+      "loss_from": 0.29,
+      "loss_to": 0.36,
+      "n": 459,
+      "detected": 0.9869281045751634,
+      "correct_zone": 0.9869281045751634
+    },
+    {
+      "loss_from": 0.36,
+      "loss_to": 0.42999999999999994,
+      "n": 462,
+      "detected": 0.9978354978354979,
+      "correct_zone": 0.9978354978354979
+    },
+    {
+      "loss_from": 0.42999999999999994,
+      "loss_to": 0.5,
+      "n": 529,
+      "detected": 1.0,
+      "correct_zone": 1.0
+    }
+  ]
+}

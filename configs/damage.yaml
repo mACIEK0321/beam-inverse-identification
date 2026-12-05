@@ -1,0 +1,8 @@
+# Controlled static diagnostic test. Effective local E is reduced at fixed I.
+probe_force_N: 100.0
+zone_edges: [0.0, 0.25, 0.50, 0.75, 1.0]
+stiffness_loss: [0.15, 0.50]
+noise_levels: [0.0, 0.01, 0.03]
+seed: 2718
+max_epochs: 100
+patience: 12

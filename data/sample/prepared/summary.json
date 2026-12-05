@@ -1,0 +1,68 @@
+{
+  "train": {
+    "n_cases": 70,
+    "geometries": 7,
+    "K": [
+      22,
+      24,
+      24
+    ],
+    "materials": {
+      "aluminium_ref": 40,
+      "steel_ref": 30
+    },
+    "h2_mm": [
+      24.009645102846974,
+      43.92301640131001
+    ]
+  },
+  "val": {
+    "n_cases": 20,
+    "geometries": 2,
+    "K": [
+      8,
+      6,
+      6
+    ],
+    "materials": {
+      "aluminium_ref": 10,
+      "steel_ref": 10
+    },
+    "h2_mm": [
+      28.785782954964503,
+      45.57359939059286
+    ]
+  },
+  "test": {
+    "n_cases": 10,
+    "geometries": 1,
+    "K": [
+      4,
+      3,
+      3
+    ],
+    "materials": {
+      "steel_ref": 10
+    },
+    "h2_mm": [
+      43.37773290444568,
+      43.37773290444568
+    ]
+  },
+  "ood": {
+    "n_cases": 5,
+    "geometries": 1,
+    "K": [
+      2,
+      2,
+      1
+    ],
+    "materials": {
+      "aluminium_ref": 5
+    },
+    "h2_mm": [
+      51.51219139118453,
+      51.51219139118453
+    ]
+  }
+}

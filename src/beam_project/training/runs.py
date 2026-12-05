@@ -1,0 +1,210 @@
+"""Registry of trained models: the CLI baseline, scratch runs from the web app and the model library.
+
+Layout under ``artifacts/`` (not versioned, see .gitignore):
+
+* ``load_identifier/``, ``stiffness_detector/`` - baseline checkpoints trained with the CLI;
+* ``runs/<kind>/<timestamp>_<label>/`` - every training started from the web application;
+* ``library/<kind>/<slug>/`` - models the user decided to keep: a copy of the run plus ``card.json``
+  (title, note, time), cached evaluations and PNG charts, so they can be compared and switched quickly;
+* ``library/active.json`` - which model each app view uses (key per model kind).
+"""
+import json
+import re
+import shutil
+from dataclasses import dataclass
+from datetime import datetime
+from functools import cached_property
+from pathlib import Path
+
+ARTIFACTS = Path(__file__).resolve().parents[3] / "artifacts"
+
+
+@dataclass(frozen=True)
+class ModelKind:
+    key: str
+    label: str
+    folder: str
+
+
+KINDS = {
+    "loads": ModelKind("loads", "Identyfikator obciążeń (ANN)", "load_identifier"),
+    "detector": ModelKind("detector", "Detektor osłabienia sztywności", "stiffness_detector"),
+}
+ORIGIN_LABELS = {"baseline": "model bazowy", "library": "biblioteka", "run": "przebieg"}
+
+
+def baseline_dir(kind, root=None):
+    return Path(root or ARTIFACTS) / KINDS[kind].folder
+
+
+def runs_dir(kind, root=None):
+    return Path(root or ARTIFACTS) / "runs" / KINDS[kind].folder
+
+
+def library_dir(kind, root=None):
+    return Path(root or ARTIFACTS) / "library" / KINDS[kind].folder
+
+
+@dataclass(frozen=True)
+class Run:
+    kind: str
+    path: Path
+    origin: str  # "baseline" | "library" | "run"
+
+    @property
+    def key(self):
+        return f"{self.origin}:{self.path.name}"
+
+    @property
+    def checkpoint(self):
+        return self.path / "best.pt"
+
+    @cached_property
+    def metadata(self):
+        return _read_json(self.path / "run_metadata.json", {})
+
+    @cached_property
+    def card(self):
+        return _read_json(self.path / "card.json", {})
+
+    @cached_property
+    def metrics(self):
+        return _read_json(self.path / "metrics.json", {})
+
+    @property
+    def name(self):
+        if self.card.get("title"):
+            return self.card["title"]
+        if self.origin == "baseline":
+            return "Model bazowy (CLI)"
+        return self.path.name
+
+    @property
+    def label(self):
+        return f"{self.name} · {ORIGIN_LABELS[self.origin]}"
+
+    @property
+    def summary(self):
+        return self.metadata.get("extra", {})
+
+    @property
+    def created(self):
+        return self.metadata.get("timestamp_utc", "")
+
+    @property
+    def source(self):
+        """Dataset folder relative to the project, e.g. ``data/target``.
+
+        Runs started from the web application store an absolute path; mapping it back to ``data/...`` keeps
+        library models usable after the project folder is moved or copied to another computer.
+        """
+        raw = str(self.summary.get("source") or "data/target")
+        parts = re.split(r"[\\/]+", raw)  # Windows or POSIX separators, whatever system wrote the run
+        if "data" in parts:
+            return Path(*parts[len(parts) - 1 - parts[::-1].index("data"):])
+        return Path(raw)
+
+    @cached_property
+    def history(self):
+        """Per-epoch records; the first detector checkpoints stored only a list of validation losses."""
+        raw = _read_json(self.path / "history.json", [])
+        if raw and not isinstance(raw[0], dict):
+            return [dict(epoch=i, val_loss=float(v)) for i, v in enumerate(raw, 1)]
+        return raw
+
+    @property
+    def hyperparameters(self):
+        hp = self.summary.get("hyperparameters")
+        if hp:
+            return hp
+        from beam_project.training.hyperparams import detector_hyperparameters, load_hyperparameters
+        if self.kind == "loads" and self.metadata.get("config"):
+            return load_hyperparameters(self.metadata["config"])
+        if self.kind == "detector" and self.summary.get("diagnostic"):
+            return detector_hyperparameters(self.summary["diagnostic"])
+        return {}
+
+    @property
+    def best_epoch(self):
+        return self.summary.get("best_epoch") or self.metrics.get("best_epoch")
+
+
+def _read_json(path, default):
+    try:
+        return json.loads(Path(path).read_text(encoding="utf-8"))
+    except (FileNotFoundError, json.JSONDecodeError):
+        return default
+
+
+def list_runs(kind, root=None):
+    """Baseline first, then library models, then scratch runs; newest first within a group."""
+    runs = []
+    base = baseline_dir(kind, root)
+    if (base / "best.pt").is_file():
+        runs.append(Run(kind, base, "baseline"))
+    for origin, folder in (("library", library_dir(kind, root)), ("run", runs_dir(kind, root))):
+        if folder.is_dir():
+            found = [Run(kind, p, origin) for p in folder.iterdir() if (p / "best.pt").is_file()]
+            runs += sorted(found, key=lambda r: r.path.name, reverse=True)
+    return runs
+
+
+def get_run(kind, key, root=None):
+    return next((run for run in list_runs(kind, root) if run.key == key), None)
+
+
+def slug(text):
+    text = re.sub(r"[^0-9A-Za-z_-]+", "-", text.strip()).strip("-").lower()
+    return text[:40] or "model"
+
+
+def new_run_path(kind, label="", root=None):
+    stamp = datetime.now().strftime("%Y%m%d-%H%M%S")
+    return runs_dir(kind, root) / (f"{stamp}_{slug(label)}" if label else stamp)
+
+
+def save_to_library(run, title, note="", files=None, root=None):
+    """Copy a run to the library with a model card and extra files (``name -> bytes | dict``)."""
+    if not title.strip():
+        raise ValueError("podaj nazwę modelu")
+    dest = library_dir(run.kind, root) / slug(title)
+    if dest.exists():
+        raise FileExistsError(f"Model o nazwie „{title}” już istnieje w bibliotece.")
+    shutil.copytree(run.path, dest)
+    card = dict(title=title.strip(), note=note.strip(), saved_at=datetime.now().isoformat(timespec="seconds"),
+                source_run=run.key)
+    (dest / "card.json").write_text(json.dumps(card, indent=2, ensure_ascii=False), encoding="utf-8")
+    for name, content in (files or {}).items():
+        target = dest / name
+        target.parent.mkdir(parents=True, exist_ok=True)
+        if isinstance(content, bytes):
+            target.write_bytes(content)
+        else:
+            target.write_text(content if isinstance(content, str) else json.dumps(content, indent=2, default=float),
+                              encoding="utf-8")
+    return Run(run.kind, dest, "library")
+
+
+def delete_run(run):
+    if run.origin == "baseline":
+        raise ValueError("model bazowy usuwa się ręcznie")
+    shutil.rmtree(run.path)
+
+
+def _active_file(root=None):
+    return Path(root or ARTIFACTS) / "library" / "active.json"
+
+
+def active_run(kind, root=None):
+    """Model used by the app views; falls back to the baseline (or the first available run)."""
+    runs = list_runs(kind, root)
+    key = _read_json(_active_file(root), {}).get(kind)
+    return next((r for r in runs if r.key == key), runs[0] if runs else None)
+
+
+def set_active(run, root=None):
+    path = _active_file(root)
+    state = _read_json(path, {})
+    state[run.kind] = run.key
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps(state, indent=2), encoding="utf-8")

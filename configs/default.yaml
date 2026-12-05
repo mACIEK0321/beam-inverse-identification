@@ -1,0 +1,71 @@
+# Default project configuration (plan section 2.2, stage 0).
+# All values inside the code are SI: m, N, Pa, strain [-]. Conversions to mm / MPa / microstrain
+# happen only at the UI / report boundary (beam_project.units).
+# Baseline load domain selected for stage 4 (see DECISIONS.md).
+
+config_version: 1
+
+domain:
+  L: [0.4, 1.0]                # [m] beam length
+  b: [0.025, 0.060]            # [m] constant width
+  h: [0.018, 0.055]            # [m] each of h0 (x=0), h1 (x=L/2), h2 (x=L)
+  materials:                   # simplified reference materials (not certified alloy data)
+    - {name: "aluminium_ref", E: 70.0e9, fy: 250.0e6}
+    - {name: "steel_ref",     E: 210.0e9, fy: 355.0e6}
+  K: [1, 2, 3]                 # number of point loads
+  F: [10.0, 250.0]             # [N] single load magnitude, positive = downward
+  load_xi: [0.15, 0.95]        # [-] load position a/L
+  min_load_spacing_xi: 0.12    # [-] min |ai - aj| / L
+
+filters:                       # plan 2.3 - conservative project filters, not code checks
+  min_slenderness: 10.0        # reject if L / max(h) < 10
+  max_taper_ratio: 2.5         # reject if max(h) / min(h) > 2.5
+  max_stress_ratio: 0.5        # reject if max|sigma| > 0.5 * fy
+  max_deflection_ratio: 0.02   # reject if max|w| / L > 0.02
+
+grid:
+  n_field: 101                 # common response grid xi = linspace(0, 1, 101)
+
+solver:
+  method: "fast"               # "fast" (vectorised segment-wise Gauss) or "reference"
+  fast_n_base: 400             # base uniform segments for the fast solver (+ breakpoints)
+  fast_n_gauss: 3              # Gauss-Legendre points per fast-solver segment
+  reference_n_gauss: 24        # Gauss-Legendre points per sub-interval in the reference solver
+
+sensors:
+  candidate_xi: [0.05, 0.10, 0.20, 0.30, 0.40, 0.50, 0.60, 0.70, 0.80, 0.85, 0.90, 0.98]
+  layouts:                     # nested layouts (stage 3); each active position can have w and/or eps
+    S3:  [0.20, 0.50, 0.90]
+    S5:  [0.10, 0.20, 0.50, 0.70, 0.90]
+    S8:  [0.10, 0.20, 0.30, 0.50, 0.60, 0.70, 0.90, 0.98]
+    S12: [0.05, 0.10, 0.20, 0.30, 0.40, 0.50, 0.60, 0.70, 0.80, 0.85, 0.90, 0.98]
+  base_layout: "S8"
+  base_channels: ["w", "eps"]
+
+noise:
+  levels: [0.0, 0.01, 0.05, 0.10]   # r: std = r * s_type, s_type = global RMS of clean train signals
+  base_level: 0.01
+
+seeds:                         # independent seeds (stage 0); never reuse one stream for two purposes
+  generator: 20261202
+  split: 1
+  noise: 2
+  training: 3
+
+dataset:
+  pilot_cases: 1000
+  target_cases: 40000
+  loads_per_geometry: 10
+  ood_h2_threshold: 0.0513      # [m] reserve the upper 10% of the h2 interval
+  ood_fraction: 0.05           # additional cases, relative to the in-domain sample
+  split_fractions: {train: 0.70, val: 0.15, test: 0.15}
+
+training:                      # stage 7 start values (not result requirements)
+  optimizer: "AdamW"
+  lr: 1.0e-3
+  batch_size: 256
+  max_epochs: 150
+  early_stopping_patience: 15
+  F_ref: 250.0                 # [N] force normalisation
+  loss_alpha: 1.0
+  loss_beta: 1.0
