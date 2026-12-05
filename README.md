@@ -37,7 +37,25 @@ Repozytorium: https://github.com/mACIEK0321/beam-inverse-identification. Aplikac
 
 Szybkie wdrożenie: [Deploy na Streamlit Cloud](https://share.streamlit.io/deploy?repository=mACIEK0321/beam-inverse-identification&branch=main&mainModule=app.py). Ręcznie: zaloguj się kontem GitHub na https://share.streamlit.io, wybierz **Create app**, a potem **Deploy a public app from GitHub**. Wskaż repozytorium `beam-inverse-identification`, gałąź `main` i plik `app.py`, a w **Advanced settings** ustaw Python 3.12. Zależności serwer instaluje z `requirements.txt`. Po każdym `git push` do `main` aplikacja aktualizuje się sama.
 
-Wersja online zawiera zbiory `data/` i modele bazowe z `artifacts/`. Modele wytrenowane w niej znikają przy restarcie serwera. Trwałą bibliotekę modeli daje uruchomienie lokalne.
+Wersja online zawiera zbiory `data/` i modele bazowe z `artifacts/`.
+
+### Wspólne modele zespołu
+
+Przebiegi treningu, biblioteka modeli i wybór modelu aktywnego są wspólne dla całego zespołu. Zapisują się w prywatnym repozytorium [beam-inverse-identification-models](https://github.com/mACIEK0321/beam-inverse-identification-models) (D-029), więc nie znikają przy restarcie serwera. Stan połączenia widać w panelu bocznym aplikacji. Przycisk „Pobierz zmiany zespołu” pobiera modele zapisane przez innych od uruchomienia serwera.
+
+Konfiguracja wymaga tokenu GitHub:
+
+1. Na https://github.com/settings/personal-access-tokens/new utwórz token typu *fine-grained*. W *Repository access* wybierz tylko `beam-inverse-identification-models`. W *Permissions → Contents* ustaw *Read and write*.
+2. W Streamlit Cloud otwórz *Settings → Secrets* aplikacji i wklej:
+
+   ```toml
+   MODEL_STORE_REPO = "mACIEK0321/beam-inverse-identification-models"
+   MODEL_STORE_TOKEN = "github_pat_..."
+   ```
+
+3. Przy uruchomieniu lokalnym wklej te same dwie linie do `.streamlit/secrets.toml`. Ten plik jest w `.gitignore`. Wtedy także modele trenowane lokalnie trafiają do zespołu.
+
+Bez tych sekretów aplikacja działa jak wcześniej, z modelami zapisanymi tylko na danym komputerze lub serwerze.
 
 ## Odtworzenie danych i sprawdzeń
 

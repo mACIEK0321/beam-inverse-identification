@@ -1,12 +1,15 @@
 """Registry of trained models: the CLI baseline, scratch runs from the web app and the model library.
 
-Layout under ``artifacts/`` (not versioned, see .gitignore):
+Layout under ``artifacts/`` (``runs/`` and ``library/`` are not versioned in the code repository):
 
 * ``load_identifier/``, ``stiffness_detector/`` - baseline checkpoints trained with the CLI;
 * ``runs/<kind>/<timestamp>_<label>/`` - every training started from the web application;
 * ``library/<kind>/<slug>/`` - models the user decided to keep: a copy of the run plus ``card.json``
   (title, note, time), cached evaluations and PNG charts, so they can be compared and switched quickly;
 * ``library/active.json`` - which model each app view uses (key per model kind).
+
+When the shared store is configured (``shared_store``, D-029), every change of ``runs/`` and ``library/`` made
+here is also committed to the team's storage repository.
 """
 import json
 import re
@@ -182,6 +185,7 @@ def save_to_library(run, title, note="", files=None, root=None):
         else:
             target.write_text(content if isinstance(content, str) else json.dumps(content, indent=2, default=float),
                               encoding="utf-8")
+    _share().publish(dest, f"Library: save {KINDS[run.kind].folder}/{dest.name}", root)
     return Run(run.kind, dest, "library")
 
 
@@ -189,6 +193,7 @@ def delete_run(run):
     if run.origin == "baseline":
         raise ValueError("model bazowy usuwa się ręcznie")
     shutil.rmtree(run.path)
+    _share().unpublish(run.path, f"Delete {run.origin} {KINDS[run.kind].folder}/{run.path.name}")
 
 
 def _active_file(root=None):
@@ -208,3 +213,9 @@ def set_active(run, root=None):
     state[run.kind] = run.key
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(json.dumps(state, indent=2), encoding="utf-8")
+    _share().publish(path, f"Active {KINDS[run.kind].folder}: {run.key}", root)
+
+
+def _share():
+    from beam_project.training import shared_store  # imports this module; loaded lazily to avoid a cycle
+    return shared_store

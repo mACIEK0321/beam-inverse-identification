@@ -22,6 +22,8 @@ Pozostałe zaległości: strojenie α i β na walidacji oraz co najmniej 3 seedy
 
 ## Uwagi
 
+* Projekt ma własne repozytorium GitHub (D-028) i wspólny magazyn modeli w osobnym repozytorium (D-029, `training/shared_store.py`). Testy magazynu używają fałszywego API (`tests/test_shared_store.py`). Nie wpisuj tokenów do plików w repozytorium.
+
 * Aplikację uruchamiasz poleceniem `python -m streamlit run app.py`. Do testów w przeglądarce użyj Playwright z `channel="msedge"`, bo Chromium nie jest pobrany.
 * `artifacts/runs/` i `artifacts/library/` są puste, a testowe modele usunięto. Aktywny jest model bazowy.
 * Nie commituj bez prośby użytkownika.

@@ -2,6 +2,7 @@
 import threading
 import time
 import traceback
+from pathlib import Path
 
 
 class TrainingJob:
@@ -29,6 +30,9 @@ class TrainingJob:
         try:
             self.result = target(progress=self.history.append, should_stop=self._stop.is_set, **kwargs)
             self.status = "stopped" if self._stop.is_set() else "finished"
+            if (Path(self.out) / "best.pt").is_file():  # share the finished run with the team (D-029)
+                from beam_project.training import shared_store
+                shared_store.publish(self.out, f"Run: {self.kind} {Path(self.out).name} ({self.status})")
         except Exception as err:  # reported in the UI
             self.error = "".join(traceback.format_exception_only(err)).strip()
             self.details = traceback.format_exc()

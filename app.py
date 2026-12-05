@@ -8,10 +8,12 @@ import streamlit as st
 # Hosted deployments run without `pip install -e .`: make the src layout importable (D-028).
 sys.path.insert(0, str(Path(__file__).resolve().parent / "src"))
 
+from beam_project.ui import shared
 from beam_project.ui.state import keep_widget_state
 
 st.set_page_config(page_title="Laboratorium belki · AI", layout="wide")
 keep_widget_state()
+shared.setup()  # restore the team's models from the shared store (D-029)
 pages = {
     "Sztuczna inteligencja": [
         st.Page("app_pages/models.py", title="Modele AI: trening i wyniki", icon=":material/model_training:",
@@ -24,4 +26,6 @@ pages = {
     ],
     "Fizyka": [st.Page("app_pages/calculator.py", title="Kalkulator belki", icon=":material/calculate:")],
 }
-st.navigation(pages).run()
+page = st.navigation(pages)
+shared.sidebar_status()
+page.run()
