@@ -3,7 +3,7 @@ import numpy as np
 import plotly.graph_objects as go
 
 from beam_project import units
-from beam_project.visualization.forward_app import geometry_chart, response_chart
+from beam_project.visualization.forward_app import response_chart
 from beam_project.visualization.model_charts import GRID, TEXT, TRUTH, _layout, color
 
 FIELD_CONVERT = {"w": units.m_to_mm, "sigma_top": units.pa_to_mpa, "M": np.asarray}
@@ -74,13 +74,4 @@ def loads_comparison_chart(length, truth=None, predictions=()):
     fig.update_xaxes(range=[0, L])
     fig.update_yaxes(rangemode="tozero")
     fig.update_layout(hovermode="closest")
-    return fig
-
-
-def zone_chart(case, zone, edges):
-    fig = geometry_chart(case)
-    if zone:
-        left, right = units.m_to_mm(np.asarray(edges[zone-1:zone+1])*case.geometry.L)
-        fig.add_vrect(x0=left, x1=right, fillcolor="#E56B32", opacity=.22, line_width=0,
-                      annotation_text="Wskazanie AI", annotation_position="top left")
     return fig

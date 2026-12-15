@@ -12,7 +12,7 @@ HYPER_LABELS = {
     "patience": "Early stopping (epoki)", "scheduler": "Harmonogram LR", "loss_alpha": "Waga straty sił α",
     "loss_beta": "Waga straty położeń β", "F_ref": "F_ref [N]", "seed": "Seed", "train_fraction": "Część treningu",
     "noise_levels": "Szum w augmentacji", "max_failures": "Maks. utraconych kanałów",
-    "layouts": "Układy czujników w augmentacji", "stiffness_loss": "Spadek sztywności (zakres)",
+    "layouts": "Układy czujników w augmentacji",
 }
 
 

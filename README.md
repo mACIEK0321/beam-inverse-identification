@@ -15,7 +15,7 @@ variable-height cantilever beams. Team: Abdallah Said, Miłosz Stec, Maciej Koł
 | 3. Czujniki i identyfikowalność | Odtworzono eksperyment dla domeny bazowej i poprawiono obsługę zmienionej domeny. [Raport](reports/identifiability/report.md) |
 | 4. Dane syntetyczne | Gotowe CLI, podział po geometrii, zamrożone obserwacje i zbiór OOD. [Pilot](reports/dataset_pilot/report.md) · [Zbiór docelowy](reports/dataset_target/report.md) |
 | 5–10. Metody odwrotne, ML i benchmarki | Etapy 6, 7 (bez strojenia α/β i 3 seedów) i 8A działają. [Raport ANN na teście](reports/model_ai/metrics.json): trafność K 68,2%, ECE 0,050. Kolejny krok to raport i benchmark klasycznych solverów Etapu 5. |
-| 11. Aplikacja Streamlit | Strony: Modele AI (trening z hiperparametrami, wykresy uczenia i skuteczności, porównanie, biblioteka modeli), Inverse Analysis, Virtual Sensing, Diagnostyka, Kalkulator (D-027). Tryby 0–3 sprawdzone w przeglądarce. [Zrzuty ekranu](reports/app_screenshots/). |
+| 11. Aplikacja Streamlit | Strony: Modele AI (trening z hiperparametrami, wykresy uczenia i skuteczności, porównanie, biblioteka modeli), Inverse Analysis, Virtual Sensing, Kalkulator (D-027). Jedyny model AI to identyfikator obciążeń (D-030). Tryby 0–3 sprawdzone w przeglądarce. [Zrzuty ekranu](reports/app_screenshots/). |
 | 12. Raport końcowy | Do wykonania po eksperymentach. |
 
 ## Uruchomienie aplikacji

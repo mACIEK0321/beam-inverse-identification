@@ -1,4 +1,4 @@
-"""Beam laboratory: AI models (training, results), inverse analysis, virtual sensing and the calculator."""
+"""Beam laboratory: AI model (training, results), inverse analysis, virtual sensing and the calculator."""
 
 import sys
 from pathlib import Path
@@ -22,7 +22,6 @@ pages = {
     "Testowanie modelu": [
         st.Page("app_pages/inverse.py", title="Inverse Analysis", icon=":material/search:"),
         st.Page("app_pages/virtual_sensing.py", title="Virtual Sensing", icon=":material/sensors:"),
-        st.Page("app_pages/diagnostics.py", title="Diagnostyka osłabienia", icon=":material/health_and_safety:"),
     ],
     "Fizyka": [st.Page("app_pages/calculator.py", title="Kalkulator belki", icon=":material/calculate:")],
 }

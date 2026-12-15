@@ -19,12 +19,7 @@ METRIC_LABELS = {
     "lr": "Współczynnik uczenia", "accuracy": "Trafność K", "macro_f1": "Macro F1 (K)",
     "force_mae_N": "MAE siły przy trafnym K [N]", "position_mae_mm": "MAE położenia przy trafnym K [mm]",
     "sum_force_mae_N": "MAE sumy sił [N]", "moment_mae_Nm": "MAE momentu utwierdzenia [N·m]",
-    "sensitivity": "Czułość (wykrycie osłabienia)", "specificity": "Swoistość (belka zdrowa)",
-    "correct_zone_all_weakened": "Trafna strefa osłabienia",
 }
-# The detector classifies the beam state (healthy / weakened zone), not the number of loads K.
-DETECTOR_LABELS = {**METRIC_LABELS, "accuracy": "Trafność klasyfikacji stanu", "macro_f1": "Macro F1 (stan belki)",
-                   "val_accuracy": "Trafność klasyfikacji stanu (walidacja)"}
 
 
 def color(i):
@@ -67,7 +62,7 @@ def loss_curves(history, best_epoch=None, log=False):
     return fig
 
 
-def metric_curves(histories, metric, best_epochs=None, labels=None):
+def metric_curves(histories, metric, best_epochs=None):
     """One metric per epoch for one or several runs (comparison of hyperparameter settings)."""
     fig = go.Figure()
     for i, (name, history) in enumerate(histories.items()):
@@ -83,8 +78,7 @@ def metric_curves(histories, metric, best_epochs=None, labels=None):
                 fig.add_scatter(x=[best], y=hit, mode="markers", showlegend=False, hoverinfo="skip",
                                 marker=dict(size=9, color=color(i), line=dict(color="white", width=2)))
     last = max((r["epoch"] for h in histories.values() for r in h), default=0)
-    return _integer_epochs(_layout(fig, x="Epoka", y=(labels or METRIC_LABELS).get(metric, metric), legend=len(histories) > 1),
-                           last)
+    return _integer_epochs(_layout(fig, x="Epoka", y=METRIC_LABELS.get(metric, metric), legend=len(histories) > 1), last)
 
 
 def confusion_chart(matrix, labels, normalize=True, title_x="Przewidziana klasa", title_y="Prawdziwa klasa"):
@@ -150,15 +144,15 @@ def histogram(values, label, bins=40):
     return _layout(fig, height=300, x=label, y="Liczba przypadków", legend=False)
 
 
-def noise_chart(sweeps, metric, labels=None):
+def noise_chart(sweeps, metric):
     """Metric vs measurement noise level for one or several models."""
     fig = go.Figure()
     for i, (name, table) in enumerate(sweeps.items()):
         fig.add_scatter(x=100 * table.noise_level, y=table[metric], name=name, mode="lines+markers",
                         line=dict(color=color(i), width=2), marker=dict(size=8))
-    fig = _layout(fig, height=320, x="Poziom szumu pomiaru [% RMS kanału]", y=(labels or METRIC_LABELS).get(metric, metric),
+    fig = _layout(fig, height=320, x="Poziom szumu pomiaru [% RMS kanału]", y=METRIC_LABELS.get(metric, metric),
                   legend=len(sweeps) > 1)
-    if metric in ("accuracy", "macro_f1", "sensitivity", "specificity", "correct_zone_all_weakened"):
+    if metric in ("accuracy", "macro_f1"):
         fig.update_yaxes(tickformat=".0%")
     return fig
 
@@ -293,15 +287,3 @@ def sweep_charts(table, parameter, unit):
     second = _layout(second, height=280, x=f"{label} [{unit}]", y="Prawdopodobieństwo prawdziwego K")
     second.update_yaxes(tickformat=".0%", range=[0, 1.05])
     return first, second
-
-
-def severity_chart(table):
-    labels = [f"{100*a:.0f}–{100*b:.0f}%" for a, b in zip(table.loss_from, table.loss_to)]
-    fig = go.Figure()
-    for i, (key, name) in enumerate((("detected", "Wykryto osłabienie"), ("correct_zone", "Trafna strefa"))):
-        fig.add_bar(x=labels, y=table[key], name=name, marker=dict(color=color(i)),
-                    hovertemplate="%{x}: %{y:.1%}<extra>" + name + "</extra>")
-    fig = _layout(fig, height=300, x="Spadek sztywności EI w strefie", y="Udział przypadków")
-    fig.update_yaxes(tickformat=".0%", range=[0, 1.05])
-    fig.update_layout(bargap=.3, bargroupgap=.08)
-    return fig

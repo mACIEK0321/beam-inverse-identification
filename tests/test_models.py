@@ -12,7 +12,6 @@ torch = pytest.importorskip("torch")
 from beam_project.config import load_config  # noqa: E402
 from beam_project.evaluation.model_metrics import evaluate_load_model, match_loads  # noqa: E402
 from beam_project.models.load_identifier import LoadIdentifier, load_model  # noqa: E402
-from beam_project.models.stiffness_detector import Detector  # noqa: E402
 from beam_project.training import runs  # noqa: E402
 from beam_project.training.hyperparams import load_hyperparameters  # noqa: E402
 from beam_project.training.jobs import TrainingJob  # noqa: E402
@@ -21,11 +20,10 @@ from beam_project.training.train_loads import fit  # noqa: E402
 SAMPLE = Path(__file__).resolve().parents[1] / "data/sample"
 
 
-def test_default_architectures_keep_original_state_dict_keys():
+def test_default_architecture_keeps_original_state_dict_keys():
     cfg = load_config()
     assert [k for k in LoadIdentifier(cfg["domain"]).state_dict() if k.startswith("encoder")] == [
         "encoder.0.weight", "encoder.0.bias", "encoder.2.weight", "encoder.2.bias", "encoder.4.weight", "encoder.4.bias"]
-    assert list(Detector().state_dict())[-1] == "4.bias"
     custom = LoadIdentifier(cfg["domain"], dict(hidden=[16, 8], activation="gelu", dropout=.1))
     logits, heads = custom(torch.zeros(4, 54))
     assert logits.shape == (4, 3) and heads[2][1].shape == (4, 3)

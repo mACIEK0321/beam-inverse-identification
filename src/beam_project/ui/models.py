@@ -3,12 +3,11 @@ from pathlib import Path
 
 import pandas as pd
 import streamlit as st
-import yaml
 
-from beam_project.evaluation.model_metrics import SPLITS, evaluate_detector, evaluate_load_model
+from beam_project.evaluation.model_metrics import SPLITS, evaluate_load_model
 from beam_project.models.layers import n_parameters
 from beam_project.training import runs
-from beam_project.training.hyperparams import SCHEDULERS, detector_hyperparameters, load_hyperparameters
+from beam_project.training.hyperparams import SCHEDULERS, load_hyperparameters
 from beam_project.training.jobs import TrainingJob
 from beam_project.ui.common import config, load_run
 from beam_project.ui.state import init
@@ -16,8 +15,7 @@ from beam_project.visualization import model_charts as charts
 from beam_project.visualization.model_report import HYPER_LABELS, confusion_png, model_card, training_png
 
 PROJECT = Path(__file__).resolve().parents[3]
-DAMAGE_CONFIG = PROJECT / "configs/damage.yaml"
-ZONE_LABELS = ["zdrowa", "strefa 1", "strefa 2", "strefa 3", "strefa 4"]
+KIND = "loads"  # the only model in the registry (D-030)
 LR_CHOICES = [1e-4, 2e-4, 5e-4, 1e-3, 2e-3, 5e-3, 1e-2]
 WD_CHOICES = [0.0, 1e-4, 1e-3, 1e-2, 5e-2, 1e-1]
 STOP_LABELS = {"max_epochs": "limit epok", "early_stopping": "early stopping", "user": "ręcznie"}
@@ -28,16 +26,8 @@ def jobs():
     return {}
 
 
-def metric_labels(kind):
-    return charts.METRIC_LABELS if kind == "loads" else charts.DETECTOR_LABELS
-
-
 def running_job():
     return next((job for job in jobs().values() if job.running), None)
-
-
-def damage_settings():
-    return yaml.safe_load(DAMAGE_CONFIG.read_text("utf8"))
 
 
 def dataset_options():
@@ -55,24 +45,13 @@ def cached_load_evaluation(path, source, split, level):
     return _load_evaluation(path, str(source), split, level, Path(path).stat().st_mtime_ns)
 
 
-@st.cache_data(show_spinner="Ewaluacja detektora na nowych geometriach…", max_entries=16)
-def _detector_evaluation(path, source, split, modified):
-    return evaluate_detector(path, config(), PROJECT / source, split)
-
-
-def cached_detector_evaluation(run, split):
-    return _detector_evaluation(str(run.checkpoint), str(run.source), split, run.checkpoint.stat().st_mtime_ns)
-
-
 def evaluation(run, split="val", level=None):
-    """Evaluation bundle for any model kind, or None (with a message) when the dataset is missing."""
+    """Evaluation bundle of a model, or None (with a message) when the dataset is missing."""
     if not (PROJECT / run.source / "prepared").is_dir():
         st.warning(f"Brak zbioru danych `{run.source}` użytego do treningu — ewaluacja niedostępna.")
         return None
-    if run.kind == "loads":
-        return cached_load_evaluation(str(run.checkpoint), run.source, split,
-                                      config()["noise"]["base_level"] if level is None else level)
-    return cached_detector_evaluation(run, split)
+    return cached_load_evaluation(str(run.checkpoint), run.source, split,
+                                  config()["noise"]["base_level"] if level is None else level)
 
 
 def hyper_table(hp):
@@ -85,11 +64,9 @@ def hyper_table(hp):
 def models_page():
     cfg = config()
     st.title("Modele AI")
-    st.caption("Sieci neuronowe projektu: zmiana hiperparametrów i trening, przebieg uczenia, skuteczność "
+    st.caption("Sieć neuronowa identyfikująca siły na belce: zmiana hiperparametrów i trening, przebieg uczenia, skuteczność "
                "na zamrożonych pomiarach, porównanie wariantów i biblioteka zapisanych modeli.")
-    init("w_kind", "loads")
-    kind = st.radio("Model", list(runs.KINDS), key="w_kind", horizontal=True,
-                    format_func=lambda k: runs.KINDS[k].label, label_visibility="collapsed")
+    kind = KIND
     available = runs.list_runs(kind)
     selected = selection_bar(kind, available)
     tabs = st.tabs(["Trening i hiperparametry", "Krzywe uczenia", "Skuteczność", "Porównanie modeli",
@@ -103,7 +80,7 @@ def models_page():
     with tabs[1]:
         curves_tab(selected)
     with tabs[2]:
-        effectiveness_tab(selected) if kind == "loads" else detector_effectiveness_tab(selected)
+        effectiveness_tab(selected)
     with tabs[3]:
         comparison_tab(kind, available, selected)
     with tabs[4]:
@@ -145,7 +122,7 @@ def selection_bar(kind, available):
         run = next(r for r in available if r.key == key)
         cols[1].button("Ustaw jako aktywny", on_click=_activate, args=(run,), disabled=run.key == active.key,
                        width="stretch", icon=":material/check_circle:",
-                       help="Aktywny model jest używany na stronach Inverse Analysis, Virtual Sensing i Diagnostyka.")
+                       help="Aktywny model jest używany na stronach Inverse Analysis i Virtual Sensing.")
         with cols[2].popover("Zapisz w bibliotece", icon=":material/bookmark_add:", width="stretch",
                              disabled=run.origin == "library"):
             save_form(run)
@@ -175,11 +152,10 @@ def save_form(run):
             metrics = {}
             if result is not None:
                 summary = result["summary"]
-                labels = charts.K_LABELS if run.kind == "loads" else ZONE_LABELS
-                files["confusion.png"] = confusion_png(summary["confusion"], labels, "Macierz pomyłek (walidacja)")
+                files["confusion.png"] = confusion_png(summary["confusion"], charts.K_LABELS,
+                                                       "Macierz pomyłek (walidacja)")
                 metrics = {k: v for k, v in summary.items() if isinstance(v, (int, float))}
-                if run.kind == "loads":
-                    metrics.update({f"pole_{k}": v for k, v in result["field"].items()})
+                metrics.update({f"pole_{k}": v for k, v in result["field"].items()})
             files["README.md"] = model_card(title, note, runs.KINDS[run.kind].label, run.hyperparameters, metrics)
             saved = runs.save_to_library(run, title, note, files)
     except (ValueError, FileExistsError) as err:
@@ -211,26 +187,18 @@ def training_tab(cfg, kind):
     st.markdown("Ustaw hiperparametry i uruchom trening. Trening działa w tle — możesz w tym czasie przeglądać "
                 "inne zakładki i strony. Każdy przebieg zapisuje się w `artifacts/runs/`; najlepsze modele "
                 "zapisz w bibliotece przyciskiem nad zakładkami.")
-    hyper, source, label, submitted = (load_form(cfg) if kind == "loads" else detector_form())
+    hyper, source, label, submitted = load_form(cfg)
     if not submitted:
         return
     if other is not None:
         st.error("Trwa już inny trening. Poczekaj na jego koniec albo go zatrzymaj.")
         return
     try:
-        if kind == "loads":
-            from beam_project.training.train_loads import fit
-            hp = load_hyperparameters(cfg, hyper)
-            out = runs.new_run_path(kind, label)
-            jobs()[kind] = TrainingJob(kind, fit, hp["max_epochs"], hp, cfg=cfg, source=PROJECT / source,
-                                       out=out, hyper=hyper)
-        else:
-            from beam_project.training.train_stiffness import fit
-            settings = damage_settings()
-            hp = detector_hyperparameters(settings, hyper)
-            out = runs.new_run_path(kind, label)
-            jobs()[kind] = TrainingJob(kind, fit, hp["max_epochs"], hp, cfg=cfg, settings=settings,
-                                       source=PROJECT / source, out=out, hyper=hyper)
+        from beam_project.training.train_loads import fit
+        hp = load_hyperparameters(cfg, hyper)
+        out = runs.new_run_path(kind, label)
+        jobs()[kind] = TrainingJob(kind, fit, hp["max_epochs"], hp, cfg=cfg, source=PROJECT / source,
+                                   out=out, hyper=hyper)
     except ValueError as err:
         st.error(str(err))
         return
@@ -238,7 +206,7 @@ def training_tab(cfg, kind):
 
 
 def _common_fields(prefix, defaults):
-    """Architecture and optimiser widgets shared by both forms; returns the overrides."""
+    """Architecture and optimiser widgets; returns the overrides."""
     st.markdown("##### Architektura sieci")
     c = st.columns(3)
     init(f"{prefix}hidden", ", ".join(map(str, defaults["hidden"])))
@@ -327,35 +295,6 @@ def load_form(cfg):
     return overrides, source, label, True
 
 
-def detector_form():
-    settings = damage_settings()
-    defaults = detector_hyperparameters(settings)
-    with st.form("train_detector_form"):
-        overrides = _common_fields("w_hpd_", defaults)
-        st.markdown("##### Eksperyment diagnostyczny")
-        c = st.columns(3)
-        init("w_hpd_loss", tuple(defaults["stiffness_loss"]))
-        loss = c[0].slider("Zakres spadku sztywności w treningu", 0.05, 0.8, step=0.05, key="w_hpd_loss")
-        init("w_hpd_noise", defaults["noise_levels"])
-        noise = c[1].multiselect("Poziomy szumu w treningu", [0.0, 0.01, 0.03, 0.05], key="w_hpd_noise",
-                                 format_func=lambda r: f"{r:.0%}")
-        init("w_hpd_seed", defaults["seed"])
-        seed = c[2].number_input("Seed treningu", 0, 10**6, key="w_hpd_seed")
-        source = _dataset_field("w_hpd_source")
-        label = st.text_input("Nazwa przebiegu (opcjonalnie)", key="w_hpd_label")
-        st.caption("Przygotowanie sygnatur dla wszystkich geometrii trwa kilka sekund, epoka — ułamek sekundy.")
-        submitted = st.form_submit_button("Rozpocznij trening", type="primary", icon=":material/play_arrow:")
-    if not submitted:
-        return None, source, label, False
-    try:
-        overrides["hidden"] = _hidden(overrides["hidden"])
-    except ValueError as err:
-        st.error(str(err))
-        return None, source, label, False
-    overrides.update(stiffness_loss=list(loss), noise_levels=sorted(noise), seed=int(seed))
-    return overrides, source, label, True
-
-
 def _finish(kind, open_run):
     job = jobs().pop(kind, None)
     if open_run and job is not None:
@@ -391,7 +330,7 @@ def live_progress(kind):
                 cols[3].metric("Learning rate", f"{history[-1]['lr']:.2g}")
             left, right = st.columns(2)
             left.plotly_chart(charts.loss_curves(history, best["epoch"]), key=f"live_loss_{kind}")
-            right.plotly_chart(charts.metric_curves({"walidacja": history}, "val_accuracy", labels=metric_labels(kind)),
+            right.plotly_chart(charts.metric_curves({"walidacja": history}, "val_accuracy"),
                                key=f"live_acc_{kind}")
         elif job.running:
             st.caption("Przygotowanie danych i test przeuczenia na małej próbce…")
@@ -439,14 +378,13 @@ def curves_tab(run):
         metrics = [m for m in ("val_accuracy", "val_force_mae_N", "val_position_mae_xi", "lr")
                    if any(m in r for r in history)]
         if metrics:
-            metric = st.selectbox("Metryka w kolejnych epokach", metrics, format_func=metric_labels(run.kind).get,
+            metric = st.selectbox("Metryka w kolejnych epokach", metrics, format_func=charts.METRIC_LABELS.get,
                                   key="w_curves_metric")
-            st.plotly_chart(charts.metric_curves({run.name: history}, metric, {run.name: best}, metric_labels(run.kind)),
+            st.plotly_chart(charts.metric_curves({run.name: history}, metric, {run.name: best}),
                             key="curves_metric")
-    if run.kind == "loads":
-        st.caption("Strata walidacyjna bywa niższa od treningowej: trening losuje trudniejsze pomiary (szum do 10%, "
-                   "utrata kanałów, układy S3–S12), a walidacja ma stały szum 1% i układ S8. Zapisany checkpoint "
-                   "to epoka z najniższą stratą walidacyjną.")
+    st.caption("Strata walidacyjna bywa niższa od treningowej: trening losuje trudniejsze pomiary (szum do 10%, "
+               "utrata kanałów, układy S3–S12), a walidacja ma stały szum 1% i układ S8. Zapisany checkpoint "
+               "to epoka z najniższą stratą walidacyjną.")
     with st.expander("Hiperparametry i metadane przebiegu"):
         left, right = st.columns(2)
         left.dataframe(hyper_table(run.hyperparameters), hide_index=True)
@@ -465,9 +403,9 @@ def curves_tab(run):
 
 # ----------------------------------------------------------------------------------- effectiveness
 
-def _split_choice(key, options=("val", "test", "ood")):
+def _split_choice(key):
     init(key, "val")
-    split = st.radio("Zbiór", options, key=key, horizontal=True, format_func=SPLITS.get)
+    split = st.radio("Zbiór", list(SPLITS), key=key, horizontal=True, format_func=SPLITS.get)
     if split != "val":
         st.caption("Zbiór testowy i OOD służą do końcowego porównania zamrożonych modeli. "
                    "Hiperparametry dobieraj na walidacji, aby nie dopasować ich do testu.")
@@ -546,29 +484,6 @@ def effectiveness_tab(run):
     st.download_button("Pobierz predykcje (CSV)", frame.to_csv(index=False), f"predykcje_{split}.csv", "text/csv")
 
 
-def detector_effectiveness_tab(run):
-    split = _split_choice("w_deff_split", ("val", "test"))
-    result = evaluation(run, split)
-    if result is None:
-        return
-    s = result["summary"]
-    st.markdown(f"**{s['n_test']} prób kontrolnych na geometriach niewidzianych w treningu, pełny układ S12, szum 1%.**")
-    cols = st.columns(4)
-    cols[0].metric("Trafność", f"{s['accuracy']:.1%}")
-    cols[1].metric("Macro F1", f"{s['macro_f1']:.3f}")
-    cols[2].metric("Czułość (wykrycie)", f"{s['sensitivity']:.1%}")
-    cols[3].metric("Swoistość", f"{s['specificity']:.1%}")
-    left, right = st.columns(2)
-    left.plotly_chart(charts.confusion_chart(s["confusion"], ZONE_LABELS), key="deff_confusion")
-    right.plotly_chart(charts.severity_chart(result["severity"]), key="deff_severity")
-    metric = st.selectbox("Metryka w funkcji szumu", ["accuracy", "sensitivity", "specificity",
-                                                      "correct_zone_all_weakened"],
-                          format_func=charts.DETECTOR_LABELS.get, key="w_deff_metric")
-    st.plotly_chart(charts.noise_chart({run.name: result["noise_sweep"]}, metric, charts.DETECTOR_LABELS),
-                    key="deff_noise")
-    st.caption("Słabe osłabienia (15–22%) i szum powyżej poziomów z treningu są najtrudniejsze.")
-
-
 # ------------------------------------------------------------------------------------- comparison
 
 def comparison_tab(kind, available, selected):
@@ -592,8 +507,8 @@ def comparison_tab(kind, available, selected):
                if any(m in rec for h in histories.values() for rec in h)]
     left, right = st.columns(2)
     with left:
-        metric = st.selectbox("Krzywa uczenia", metrics, format_func=metric_labels(kind).get, key="w_cmp_curve")
-        st.plotly_chart(charts.metric_curves(histories, metric, best, metric_labels(kind)), key="cmp_curves")
+        metric = st.selectbox("Krzywa uczenia", metrics, format_func=charts.METRIC_LABELS.get, key="w_cmp_curve")
+        st.plotly_chart(charts.metric_curves(histories, metric, best), key="cmp_curves")
     evaluate = st.toggle("Oblicz metryki skuteczności dla wybranych modeli (walidacja)", value=True, key="w_cmp_eval")
     rows, sweeps = [], {}
     for r in chosen:
@@ -607,24 +522,19 @@ def comparison_tab(kind, available, selected):
             result = evaluation(r)
             if result is not None:
                 s = result["summary"]
-                if kind == "loads":
-                    row.update({"Trafność K": s["accuracy"], "Macro F1": s["macro_f1"],
-                                "MAE sumy sił [N]": s["sum_force_mae_N"], "MAE sił [N]": s["force_mae_correct_K_N"],
-                                "MAE położeń [mm]": s["position_mae_correct_K_mm"],
-                                "Błąd σ (mediana)": result["field"]["sigma_rel_error_median"]})
-                else:
-                    row.update({"Trafność": s["accuracy"], "Czułość": s["sensitivity"],
-                                "Swoistość": s["specificity"]})
+                row.update({"Trafność K": s["accuracy"], "Macro F1": s["macro_f1"],
+                            "MAE sumy sił [N]": s["sum_force_mae_N"], "MAE sił [N]": s["force_mae_correct_K_N"],
+                            "MAE położeń [mm]": s["position_mae_correct_K_mm"],
+                            "Błąd σ (mediana)": result["field"]["sigma_rel_error_median"]})
                 sweeps[r.name] = result["noise_sweep"]
         rows.append(row)
     st.dataframe(pd.DataFrame(rows), hide_index=True)
     if sweeps:
         with right:
-            options = ["accuracy", "sum_force_mae_N", "force_mae_N", "position_mae_mm"] if kind == "loads" \
-                else ["accuracy", "sensitivity", "specificity"]
-            metric = st.selectbox("Odporność na szum", options, format_func=metric_labels(kind).get,
+            options = ["accuracy", "sum_force_mae_N", "force_mae_N", "position_mae_mm"]
+            metric = st.selectbox("Odporność na szum", options, format_func=charts.METRIC_LABELS.get,
                                   key="w_cmp_noise")
-            st.plotly_chart(charts.noise_chart(sweeps, metric, metric_labels(kind)), key="cmp_noise")
+            st.plotly_chart(charts.noise_chart(sweeps, metric), key="cmp_noise")
 
 
 # ----------------------------------------------------------------------------------------- library
@@ -687,14 +597,9 @@ def library_tab(kind, available):
 def architecture_tab(run):
     model, _ = load_run(run)
     arch = model.architecture
-    if run.kind == "loads":
-        names = ["wejście", *[f"ukryta {i}" for i in range(1, len(arch["hidden"]) + 1)]]
-        widths = [54, *arch["hidden"]]
-        outputs = [("klasyfikator K", 3), ("głowa K=1", 2), ("głowa K=2", 4), ("głowa K=3", 6)]
-    else:
-        names = ["wejście", *[f"ukryta {i}" for i in range(1, len(arch["hidden"]) + 1)]]
-        widths = [72, *arch["hidden"]]
-        outputs = [("klasy stanu belki", 5)]
+    names = ["wejście", *[f"ukryta {i}" for i in range(1, len(arch["hidden"]) + 1)]]
+    widths = [54, *arch["hidden"]]
+    outputs = [("klasyfikator K", 3), ("głowa K=1", 2), ("głowa K=2", 4), ("głowa K=3", 6)]
     left, right = st.columns([3, 2])
     left.plotly_chart(charts.architecture_chart(widths, names, outputs), key="arch_chart")
     with right:
@@ -703,8 +608,7 @@ def architecture_tab(run):
                  + (f" + dropout {arch['dropout']:g}" if arch["dropout"] else ""), model_in*model_out + model_out)
                 for name, model_in, model_out in zip(names[1:], widths[:-1], widths[1:])]
         st.dataframe(pd.DataFrame(rows, columns=["Warstwa", "Operacja", "Parametry"]), hide_index=True)
-    if run.kind == "loads":
-        st.markdown("""
+    st.markdown("""
 **Jak działa identyfikator.** Wejście ma 54 cechy: 6 parametrów belki (L, b, h0, h1, h2, E) znormalizowanych
 statystykami treningu, 12 ugięć i 12 odkształceń (podzielonych przez globalne RMS kanału) oraz 24 maski
 dostępności — brakujący pomiar to zero i maska 0. Wspólny enkoder MLP zasila cztery głowy:
@@ -715,10 +619,4 @@ dostępności — brakujący pomiar to zero i maska 0. Wspólny enkoder MLP zasi
 
 Strata: `CE(K) + α·Huber(F/F_ref) + β·Huber(ξ)` — regresja liczona tylko w głowie prawdziwego K. W inferencji
 wybierana jest głowa o największym prawdopodobieństwie, a pozostałe głowy są alternatywnymi hipotezami.
-""")
-    else:
-        st.markdown("""
-**Jak działa detektor.** Znana siła próbna działa na końcu belki. Wejście: 24 odczyty zdrowej belki tej samej
-geometrii, 24 różnice pomiar − stan zdrowy (zero dla brakujących kanałów) i 24 maski — razem 72 cechy, skalowane
-RMS kanałów. Wyjście: softmax nad pięcioma klasami (belka zdrowa albo osłabienie EI w jednej z czterech ćwiartek).
 """)

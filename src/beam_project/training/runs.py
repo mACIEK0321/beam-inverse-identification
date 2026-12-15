@@ -2,7 +2,7 @@
 
 Layout under ``artifacts/`` (``runs/`` and ``library/`` are not versioned in the code repository):
 
-* ``load_identifier/``, ``stiffness_detector/`` - baseline checkpoints trained with the CLI;
+* ``load_identifier/`` - baseline checkpoint trained with the CLI;
 * ``runs/<kind>/<timestamp>_<label>/`` - every training started from the web application;
 * ``library/<kind>/<slug>/`` - models the user decided to keep: a copy of the run plus ``card.json``
   (title, note, time), cached evaluations and PNG charts, so they can be compared and switched quickly;
@@ -31,7 +31,6 @@ class ModelKind:
 
 KINDS = {
     "loads": ModelKind("loads", "Identyfikator obciążeń (ANN)", "load_identifier"),
-    "detector": ModelKind("detector", "Detektor osłabienia sztywności", "stiffness_detector"),
 }
 ORIGIN_LABELS = {"baseline": "model bazowy", "library": "biblioteka", "run": "przebieg"}
 
@@ -109,22 +108,17 @@ class Run:
 
     @cached_property
     def history(self):
-        """Per-epoch records; the first detector checkpoints stored only a list of validation losses."""
-        raw = _read_json(self.path / "history.json", [])
-        if raw and not isinstance(raw[0], dict):
-            return [dict(epoch=i, val_loss=float(v)) for i, v in enumerate(raw, 1)]
-        return raw
+        """Per-epoch records."""
+        return _read_json(self.path / "history.json", [])
 
     @property
     def hyperparameters(self):
         hp = self.summary.get("hyperparameters")
         if hp:
             return hp
-        from beam_project.training.hyperparams import detector_hyperparameters, load_hyperparameters
-        if self.kind == "loads" and self.metadata.get("config"):
+        from beam_project.training.hyperparams import load_hyperparameters
+        if self.metadata.get("config"):
             return load_hyperparameters(self.metadata["config"])
-        if self.kind == "detector" and self.summary.get("diagnostic"):
-            return detector_hyperparameters(self.summary["diagnostic"])
         return {}
 
     @property

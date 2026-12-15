@@ -1,12 +1,14 @@
-# Notatka przekazania (2026-12-04, wieczór)
+# Notatka przekazania (2026-12-15)
 
-Przeczytaj `CLAUDE.md`, a potem D-027 w `DECISIONS.md`. Stan: `python -m pytest -q` daje 142 passed.
+Przeczytaj `CLAUDE.md`, a potem D-027 i D-030 w `DECISIONS.md`. Stan: `python -m pytest -q` daje 155 passed.
 
-## Zrobione w tej sesji
+Projekt ma jeden model AI: identyfikator obciążeń. Detektor osłabienia sztywności usunięto 2026-12-15 (D-030). Nie przywracaj go.
+
+## Zrobione 2026-12-04
 
 * Aplikację sprawdzono w przeglądarce (Edge przez Playwright). Naprawiono trzy błędy treningu w tle w `training/jobs.py` i `ui/models.py`. Opis jest w planie (Tryb 0). Zrzuty znajdują się w `reports/app_screenshots/`.
 * `evaluation/evaluate_loads.py` (CLI) używa teraz `model_metrics.compute_load_evaluation`. Raport testowy jest w `reports/model_ai/`.
-* `Run.source` jest przenośne między komputerami, a detektor zapisuje `source`.
+* `Run.source` jest przenośne między komputerami.
 * W planie oznaczono jako zrobione Etapy 6, 7 i 8A oraz Tryby 2 i 3. Tabela w README jest zaktualizowana.
 
 ## Następny krok: Etapy 5A i 5B

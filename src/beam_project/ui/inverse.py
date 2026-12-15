@@ -1,23 +1,18 @@
-"""Inverse Analysis, Virtual Sensing and the controlled stiffness diagnosis pages."""
+"""Inverse Analysis and Virtual Sensing pages."""
 import numpy as np
 import pandas as pd
 import streamlit as st
 
 from beam_project import units
 from beam_project.data.measurement_csv import observation_frame
-from beam_project.data.noise import NoiseScales
 from beam_project.evaluation.diagnostics import hypotheses, residual_rms
 from beam_project.evaluation.model_metrics import match_loads
 from beam_project.physics.forward import physical_limit_violations, solve_forward
 from beam_project.physics.geometry import outside_training_domain
-from beam_project.physics.sensors import layout_from_config
-from beam_project.schemas import BeamCase
-from beam_project.ui.common import (beam_sidebar, config, identification_scenario, load_run, model_picker,
-                                    sensors_sidebar)
-from beam_project.ui.state import init
+from beam_project.ui.common import identification_scenario
 from beam_project.visualization.forward_app import geometry_chart
 from beam_project.visualization.inverse_app import (field_difference_chart, loads_comparison_chart,
-                                                    reconstructed_field, zone_chart)
+                                                    reconstructed_field)
 from beam_project.visualization.model_charts import activation_chart, probability_chart, sweep_charts
 
 FIELDS = {"Ugięcie": "w", "Naprężenie": "sigma_top", "Moment": "M"}
@@ -229,80 +224,3 @@ def model_level_field_errors(s):
         right.plotly_chart(field_error_profile(result["field_profile"], "sigma"), key="vs_profile_s")
         st.caption(f"{field['n']} przypadków walidacyjnych, układ S8, szum 1%. Błąd względny odniesiony do "
                    "maksimum pola danego przypadku.")
-
-
-def diagnostics_page():
-    from beam_project.data.measurement_csv import parse_observation
-    from beam_project.models.stiffness_detector import diagnose
-    from beam_project.physics.stiffness import probe_signatures, weakened_readings
-
-    cfg = config()
-    with st.sidebar:
-        st.header("Model AI")
-    run = model_picker("detector", "Detektor osłabienia")
-    geometry, material = beam_sidebar(cfg)
-    init("w_source", "Symulacja")
-    source = st.sidebar.radio("Źródło pomiarów", ["Symulacja", "Pomiary CSV"], key="w_source", horizontal=True)
-    st.title("Diagnostyka osłabienia sztywności")
-    model, bundle = load_run(run)
-    settings = bundle["settings"]
-    probe = BeamCase.from_xi(geometry, material, [settings["probe_force_N"]], [1.])
-    healthy, signatures = probe_signatures(geometry, material, bundle["sensor_xi"], settings)
-    scale = np.array(bundle["scale"])
-    st.caption(f"Próba kontrolna: jedna znana siła {settings['probe_force_N']:g} N na wolnym końcu. "
-               "Model porównuje ugięcia i odkształcenia z odpowiedzią zdrowej belki o tej geometrii.")
-    names = ["Bez osłabienia", "Odcinek 1 · 0–25% L", "Odcinek 2 · 25–50% L",
-             "Odcinek 3 · 50–75% L", "Odcinek 4 · 75–100% L"]
-    truth = loss = None
-    if source == "Pomiary CSV":
-        uploaded = st.file_uploader("Plik z pomiarami", type="csv")
-        pasted = st.text_area("Lub wklej CSV", height=100)
-        text = uploaded.getvalue().decode("utf-8-sig") if uploaded else pasted.strip()
-        if not text:
-            st.info("Wprowadź pomiary, aby obliczyć wynik modelu.")
-            st.stop()
-        try:
-            obs = parse_observation(text, cfg["sensors"]["candidate_xi"])
-        except (ValueError, UnicodeError) as err:
-            st.error(str(err))
-            st.stop()
-    else:
-        with st.container(border=True):
-            cols = st.columns(2)
-            init("w_zone", 2)
-            truth = cols[0].selectbox("Stan belki w symulatorze", list(range(5)), key="w_zone",
-                                      format_func=names.__getitem__)
-            init("w_loss", 35)
-            loss = cols[1].slider("Symulowany spadek sztywności [%]", 5, 60, key="w_loss", disabled=truth == 0)
-        layout, level, failures, seed = sensors_sidebar(cfg, ["S5", "S8", "S12"], [0., .01, .03, .05], "S12")
-        from beam_project.data.noise import make_observation
-        values = weakened_readings(healthy, signatures, truth, loss/100)
-        w, eps = np.split(values, 2)
-        obs = make_observation(w, eps, layout, level, NoiseScales(scale[0], scale[12]),
-                               np.random.default_rng(seed), n_fail=failures)
-    zone, prob = diagnose(model, bundle, healthy, obs)
-    st.subheader("Wynik diagnostyki AI")
-    cols = st.columns(3)
-    cols[0].metric("Stan według modelu", "Wykryto osłabienie" if zone else "Bez osłabienia")
-    cols[1].metric("Pewność wybranej klasy", f"{prob[zone]:.1%}")
-    if truth is not None:
-        cols[2].metric("Stan zadany", names[truth].split(" · ")[0],
-                       delta="trafnie" if truth == zone else "pomyłka",
-                       delta_color="normal" if truth == zone else "inverse")
-    edges = settings["zone_edges"]
-    if zone:
-        a, b = units.m_to_mm(geometry.L*np.array(edges[zone-1:zone+1]))
-        st.write(f"**Odcinek {zone}** · od {a:.0f} do {b:.0f} mm od utwierdzenia ({names[zone].split(' · ')[1]}).")
-    st.plotly_chart(zone_chart(probe, zone, edges))
-    st.dataframe(pd.DataFrame({"Hipoteza": names, "Wynik modelu [%]": np.round(100*prob, 1)}), hide_index=True)
-    lo, hi = settings["stiffness_loss"]
-    if loss is not None and truth and not 100*lo <= loss <= 100*hi:
-        st.info(f"Spadek sztywności poza zakresem treningu detektora ({100*lo:.0f}–{100*hi:.0f}%).")
-    allowed = [layout_from_config(cfg, name, "both") for name in ("S5", "S8", "S12")]
-    in_layout = any(np.all(~obs.mask_w | lay.has_w) and np.all(~obs.mask_eps | lay.has_eps)
-                    and lay.n_channels - obs.n_active in (0, 1, 2) for lay in allowed)
-    if not in_layout or set(outside_training_domain(probe, cfg)) - {"load_xi"}:
-        st.warning("Geometria lub wzór dostępności czujników wykracza poza warunki treningu detektora.")
-    st.caption("Klasy obejmują zdrową belkę i pojedyncze osłabienie efektywnego EI na całej ćwiartce długości. "
-               "Walidacja dotyczy danych syntetycznych.")
-    reading_table(obs)

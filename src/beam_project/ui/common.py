@@ -29,16 +29,13 @@ def config():
 
 
 @st.cache_resource(max_entries=8)
-def _load(kind, path, modified):
-    if kind == "loads":
-        from beam_project.models.load_identifier import load_model
-        return load_model(path)
-    from beam_project.models.stiffness_detector import load_detector
-    return load_detector(path)
+def _load(path, modified):
+    from beam_project.models.load_identifier import load_model
+    return load_model(path)
 
 
 def load_run(run):
-    return _load(run.kind, str(run.checkpoint), run.checkpoint.stat().st_mtime_ns)
+    return _load(str(run.checkpoint), run.checkpoint.stat().st_mtime_ns)
 
 
 def beam_sidebar(cfg):
@@ -102,21 +99,17 @@ def loads_editor(cfg, geometry, title="Ukryte obciążenia"):
     return loads
 
 
-def sensors_sidebar(cfg, layouts=None, levels=None, default_layout="S8"):
-    layouts = layouts or list(cfg["sensors"]["layouts"])
-    levels = levels or cfg["noise"]["levels"]
+def sensors_sidebar(cfg):
+    layouts = list(cfg["sensors"]["layouts"])
+    levels = cfg["noise"]["levels"]
     with st.sidebar.expander("Czujniki i szum pomiaru", expanded=True):
-        init("w_layout", default_layout)
-        if st.session_state["w_layout"] not in layouts:
-            st.session_state["w_layout"] = default_layout
+        init("w_layout", "S8")
         name = st.selectbox("Układ czujników", layouts, key="w_layout",
                             format_func=lambda n: f"{n} · {len(cfg['sensors']['layouts'][n])} pozycji")
         init("w_channels", "both")
         channels = st.selectbox("Mierzone wielkości", list(CHANNEL_SETS), key="w_channels",
                                 format_func=CHANNEL_LABELS.get)
         init("w_noise", .01)
-        if st.session_state["w_noise"] not in levels:
-            st.session_state["w_noise"] = levels[1]
         level = st.select_slider("Szum pomiaru", levels, key="w_noise", format_func=lambda r: f"{r:.0%}")
         init("w_fail", 0)
         failures = st.slider("Liczba uszkodzonych kanałów", 0, 2, key="w_fail")

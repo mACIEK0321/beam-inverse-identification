@@ -1,4 +1,4 @@
-"""Effectiveness of trained networks on frozen observations, shared by the CLI and the web application.
+"""Effectiveness of the trained load identifier on frozen observations, shared by the CLI and the web application.
 
 Validation is the default split for tuning hyperparameters; the test and OOD splits are meant for the
 final comparison of frozen models (plan, stage 10).
@@ -281,54 +281,3 @@ def json_default(value):
     if isinstance(value, np.floating):
         return float(value)
     raise TypeError(type(value))
-
-
-def evaluate_detector(checkpoint, cfg, source, split="val", cache=True):
-    """Detector accuracy per measurement noise and per stiffness-loss band on unseen geometries."""
-    from beam_project.models.stiffness_detector import load_detector
-    from beam_project.training.train_stiffness import classification_metrics, make_batch, probe_banks
-
-    checkpoint = Path(checkpoint)
-    path = checkpoint.parent / "evaluation" / f"detector_{split}.json"
-    digest = file_digest(checkpoint)
-    if cache and path.is_file():
-        stored = json.loads(path.read_text(encoding="utf-8"))
-        if stored.get("checkpoint_sha1") == digest and stored.get("version") == EVALUATION_VERSION:
-            return _detector_tables(stored)
-    torch.set_num_threads(2)
-    model, bundle = load_detector(checkpoint)
-    settings = bundle["settings"]
-    banks = probe_banks(cfg, settings, source)
-    scale = np.array(bundle["scale"])
-    seed = settings["seed"]
-    sweep, main, severity_rows = [], None, []
-    for level in sorted(set([0.0, 0.01, 0.03, 0.05]) | set(settings["noise_levels"])):
-        rng = np.random.default_rng([seed, 1 if split == "val" else 2])
-        x, y, severity = make_batch(banks[split], scale, cfg, settings, rng, False, level=level, with_severity=True)
-        with torch.inference_mode():
-            prob = model(x).softmax(-1).numpy()
-        pred = prob.argmax(1)
-        metrics = classification_metrics(y.numpy(), pred)
-        sweep.append(dict(noise_level=level, **{k: v for k, v in metrics.items() if k != "confusion"}))
-        if np.isclose(level, 0.01):
-            main = metrics
-            damaged = y.numpy() > 0
-            bands = np.linspace(*settings["stiffness_loss"], 6)
-            which = np.clip(np.digitize(severity[damaged], bands) - 1, 0, 4)
-            for b in range(5):
-                sel = which == b
-                severity_rows.append(dict(loss_from=bands[b], loss_to=bands[b+1], n=int(sel.sum()),
-                                          detected=float(np.mean(pred[damaged][sel] > 0)),
-                                          correct_zone=float(np.mean(pred[damaged][sel] == y.numpy()[damaged][sel]))))
-    result = dict(version=EVALUATION_VERSION, checkpoint_sha1=digest, split=split, summary=main,
-                  noise_sweep=sweep, severity=severity_rows)
-    if cache:
-        path.parent.mkdir(exist_ok=True)
-        path.write_text(json.dumps(result, indent=2, default=json_default), encoding="utf-8")
-    return _detector_tables(result)
-
-
-def _detector_tables(result):
-    result["noise_sweep"] = pd.DataFrame(result["noise_sweep"])
-    result["severity"] = pd.DataFrame(result["severity"])
-    return result

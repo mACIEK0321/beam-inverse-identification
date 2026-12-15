@@ -36,5 +36,3 @@ def test_ai_pages_render_and_share_the_scenario():
     view.slider(key="w_F0").set_value(200.0).run()
     view.switch_page("app_pages/virtual_sensing.py").run()
     assert not view.exception and view.slider(key="w_F0").value == 200.0
-    view.switch_page("app_pages/diagnostics.py").run()
-    assert not view.exception

@@ -1,4 +1,4 @@
-"""Hyperparameters of both networks: defaults from the configuration and validation of overrides.
+"""Hyperparameters of the load identifier: defaults from the configuration and validation of overrides.
 
 The web application and the CLIs share these functions, so a run started from the browser is
 described by exactly the same dictionary that is stored in its ``run_metadata.json``.
@@ -33,25 +33,6 @@ def load_hyperparameters(cfg, overrides=None):
         raise ValueError("augmentation layouts must come from the configuration")
     if hp["max_failures"] not in (0, 1, 2, 3):
         raise ValueError("max_failures must be between 0 and 3")
-    return hp
-
-
-def detector_hyperparameters(settings, overrides=None):
-    """Stiffness-detector settings: experiment (configs/damage.yaml) + architecture + optimiser."""
-    hp = dict(hidden=[96, 64], activation="relu", dropout=0.0, lr=1e-3, weight_decay=0.01, batch_size=256,
-              max_epochs=int(settings["max_epochs"]), patience=int(settings["patience"]), scheduler="none",
-              seed=int(settings["seed"]), stiffness_loss=[float(v) for v in settings["stiffness_loss"]],
-              noise_levels=[float(r) for r in settings["noise_levels"]])
-    unknown = set(overrides or {}) - set(hp)
-    if unknown:
-        raise ValueError(f"unknown hyperparameters: {sorted(unknown)}")
-    hp.update(overrides or {})
-    _check_common(hp)
-    low, high = hp["stiffness_loss"]
-    if not 0 < low <= high < 1:
-        raise ValueError("stiffness loss range must satisfy 0 < low <= high < 1")
-    if not hp["noise_levels"] or min(hp["noise_levels"]) < 0:
-        raise ValueError("select at least one non-negative noise level")
     return hp
 
 
