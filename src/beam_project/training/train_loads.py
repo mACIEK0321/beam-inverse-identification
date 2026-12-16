@@ -11,32 +11,30 @@ from beam_project.config import load_config, save_run_metadata
 from beam_project.data.dataset import LoadData
 from beam_project.data.storage import output_directory
 from beam_project.models.layers import n_parameters
-from beam_project.models.load_identifier import LoadIdentifier, checkpoint, head_errors, objective
+from beam_project.models.load_identifier import (CHECKPOINT_VERSION, LoadIdentifier, checkpoint, objective,
+                                                 output_errors)
 from beam_project.training.hyperparams import (architecture, load_hyperparameters, make_scheduler,
                                                step_scheduler)
 
 
-def pilot(data, cfg, arch=None):
+def pilot(data, cfg, settings, arch=None):
     """Overfitting check on a few dozen clean cases (plan, stage 7)."""
     idx = np.concatenate([data.train_ids[data.classes[data.train_ids].numpy() == k][:12] for k in range(3)])
     mask = np.ones((len(idx), 12), dtype=bool)
-    x, cls, force, xi = data.dataset(idx, data.w[idx], data.eps[idx], mask, mask).tensors
+    x, _, force, xi = data.dataset(idx, data.w[idx], data.eps[idx], mask, mask).tensors
     model = LoadIdentifier(cfg["domain"], arch)
     opt = torch.optim.AdamW(model.parameters(), lr=.002)
     history = []
     for _ in range(400):
-        outputs = model(x)
-        loss = objective(outputs, cls, force, xi, cfg["training"])
+        loss = objective(model(x), force, xi, settings)
         opt.zero_grad()
         loss.backward()
         opt.step()
         history.append(loss.item())
     with torch.no_grad():
-        logits, heads = model(x)
-        single = cls == 0
-        return dict(n=len(idx), loss_start=history[0], loss_end=history[-1],
-                    count_accuracy=float((logits.argmax(1) == cls).float().mean()),
-                    single_clean_force_mae_N=float((heads[0][0][single, 0] - force[single, 0]).abs().mean()))
+        errors = output_errors(model(x), force, xi, cfg["domain"], settings["activation_threshold"])
+    return dict(n=len(idx), loss_start=history[0], loss_end=history[-1], count_accuracy=errors["accuracy"],
+                force_mae_N=errors["force_mae_N"], position_mae_xi=errors["position_mae_xi"])
 
 
 def fit(cfg, source, out, hyper=None, progress=None, should_stop=None, sanity=True):
@@ -47,18 +45,19 @@ def fit(cfg, source, out, hyper=None, progress=None, should_stop=None, sanity=Tr
     Returns the run summary stored in ``run_metadata.json``.
     """
     hp = load_hyperparameters(cfg, hyper)
-    settings = dict(cfg["training"], loss_alpha=hp["loss_alpha"], loss_beta=hp["loss_beta"], F_ref=hp["F_ref"])
+    settings = {key: hp[key] for key in ("loss_alpha", "loss_beta", "F_ref", "smooth_l1_delta",
+                                         "activation_threshold")}
     torch.set_num_threads(2)
     data = LoadData(source, cfg)
-    validation = data.frozen("val", cfg["noise"]["base_level"]).tensors
+    val_x, _, val_force, val_xi = data.frozen("val", cfg["noise"]["base_level"]).tensors
     ids = data.train_ids
     if hp["train_fraction"] < 1:
         rng = np.random.default_rng([hp["seed"], 7])
         ids = np.sort(rng.choice(ids, size=max(3, round(hp["train_fraction"] * len(ids))), replace=False))
     with output_directory(out) as dest:
-        check = pilot(data, cfg, architecture(hp)) if sanity else None
+        check = pilot(data, cfg, settings, architecture(hp)) if sanity else None
         torch.manual_seed(hp["seed"])
-        model = LoadIdentifier(cfg["domain"], architecture(hp))
+        model = LoadIdentifier(cfg["domain"], architecture(hp), hp["activation_threshold"])
         opt = torch.optim.AdamW(model.parameters(), lr=hp["lr"], weight_decay=hp["weight_decay"])
         scheduler = make_scheduler(opt, hp)
         best, best_epoch, stopped = float("inf"), 0, "max_epochs"
@@ -66,20 +65,20 @@ def fit(cfg, source, out, hyper=None, progress=None, should_stop=None, sanity=Tr
         started = time.perf_counter()
         for epoch in range(1, hp["max_epochs"] + 1):
             model.train()
-            x, cls, force, xi = data.training(epoch, ids, hp["noise_levels"], hp["max_failures"],
-                                              hp["layouts"]).tensors
+            x, _, force, xi = data.training(epoch, ids, hp["noise_levels"], hp["max_failures"],
+                                            hp["layouts"]).tensors
             total_loss = 0.
             for batch in torch.randperm(len(x)).split(hp["batch_size"]):
-                loss = objective(model(x[batch]), cls[batch], force[batch], xi[batch], settings)
+                loss = objective(model(x[batch]), force[batch], xi[batch], settings)
                 opt.zero_grad()
                 loss.backward()
                 opt.step()
                 total_loss += loss.item() * len(batch)
             model.eval()
             with torch.no_grad():
-                outputs = model(validation[0])
-                val = objective(outputs, *validation[1:], settings).item()
-                errors = head_errors(outputs, *validation[1:])
+                outputs = model(val_x)
+                val = objective(outputs, val_force, val_xi, settings).item()
+                errors = output_errors(outputs, val_force, val_xi, cfg["domain"], hp["activation_threshold"])
             record = dict(epoch=epoch, train_loss=total_loss/len(x), val_loss=val, val_accuracy=errors["accuracy"],
                           val_force_mae_N=errors["force_mae_N"], val_position_mae_xi=errors["position_mae_xi"],
                           lr=opt.param_groups[0]["lr"], time_s=time.perf_counter() - started)
@@ -99,8 +98,8 @@ def fit(cfg, source, out, hyper=None, progress=None, should_stop=None, sanity=Tr
                 stopped = "user"
                 break
         (dest / "history.json").write_text(json.dumps(history, indent=2))
-        summary = dict(source=str(source), n_train=len(ids), n_val=len(validation[0]), best_epoch=best_epoch,
-                       best_val_loss=best, epochs_run=len(history), stopped_by=stopped,
+        summary = dict(model_format=CHECKPOINT_VERSION, source=str(source), n_train=len(ids), n_val=len(val_x),
+                       best_epoch=best_epoch, best_val_loss=best, epochs_run=len(history), stopped_by=stopped,
                        max_epochs=hp["max_epochs"], hyperparameters=hp, n_parameters=n_parameters(model),
                        train_time_s=history[-1]["time_s"], pilot=check)
         save_run_metadata(dest, cfg, "beam_project.training.train_loads", summary)

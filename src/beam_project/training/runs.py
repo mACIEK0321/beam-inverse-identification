@@ -32,6 +32,7 @@ class ModelKind:
 KINDS = {
     "loads": ModelKind("loads", "Identyfikator obciążeń (ANN)", "load_identifier"),
 }
+MODEL_FORMAT = 3  # networks of the current architecture (D-031); equals load_identifier.CHECKPOINT_VERSION
 ORIGIN_LABELS = {"baseline": "model bazowy", "library": "biblioteka", "run": "przebieg"}
 
 
@@ -90,6 +91,11 @@ class Run:
         return self.metadata.get("extra", {})
 
     @property
+    def compatible(self):
+        """False for networks of the former classifier architecture (D-031), which can no longer be loaded."""
+        return self.summary.get("model_format") == MODEL_FORMAT
+
+    @property
     def created(self):
         return self.metadata.get("timestamp_utc", "")
 
@@ -134,7 +140,16 @@ def _read_json(path, default):
 
 
 def list_runs(kind, root=None):
-    """Baseline first, then library models, then scratch runs; newest first within a group."""
+    """Usable models: baseline first, then library models, then scratch runs; newest first within a group."""
+    return [run for run in _all_runs(kind, root) if run.compatible]
+
+
+def legacy_runs(kind, root=None):
+    """Stored models of the former classifier architecture; listed only so the user can delete them."""
+    return [run for run in _all_runs(kind, root) if not run.compatible]
+
+
+def _all_runs(kind, root=None):
     runs = []
     base = baseline_dir(kind, root)
     if (base / "best.pt").is_file():

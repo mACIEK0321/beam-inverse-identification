@@ -165,6 +165,27 @@ wymaga tylko innego pliku konfiguracji. Tę samą zasadę stosować w solverach 
 
 **D-030 — Jeden model AI: identyfikator obciążeń (decyzja użytkownika, 2026-12-15; zastępuje D-027 i D-028 w części o detektorze osłabienia sztywności).** Detektor sztywności usunięto z projektu w całości: sieć, trening, ewaluację, eksperyment z próbną siłą (`physics/stiffness.py`, `configs/damage.yaml`), model bazowy `artifacts/stiffness_detector/`, stronę „Diagnostyka osłabienia” i przełącznik modelu na stronie „Modele AI”. Jedynym modelem jest `load_identifier`, który wyznacza liczbę, wartości i położenia sił. Rejestr `training/runs.py` zachowuje klucz `loads` i folder `load_identifier/`, więc zapisane przebiegi, biblioteka i `active.json` działają bez zmian. Ewentualne przebiegi detektora we wspólnym magazynie (D-029) są ignorowane przez aplikację i można je tam usunąć ręcznie. `evaluation/diagnostics.py` zostaje, bo dotyczy wiarygodności identyfikacji sił (Etap 9).
 
+**D-031 — Identyfikator obciążeń wyłącznie regresyjny (decyzja użytkownika, 2026-12-16; zastępuje architekturę czterech głów z Etapu 7 planu i D-027 w części o wersjach checkpointu).** Usunięto klasyfikator liczby sił, Cross-Entropy i osobne głowy K=1, 2, 3. Wspólny enkoder (54 cechy, konfigurowalne warstwy) zasila dwie głowy po trzy neurony: wartości `[F1, F2, F3]` w zakresie 0–250 N (sigmoid) i położenia `[ξ1, ξ2, ξ3]`. Dataset jest bez zmian: istniejące siły zajmują pierwsze miejsca w kolejności położenia, a brakująca ma wartość 0 N.
+* **Liczba sił** to liczba wyjść o wartości co najmniej równej progowi aktywacji (`training.activation_threshold_N`, domyślnie 5 N). Próg zapisuje się w checkpoincie i można go zmienić w aplikacji bez ponownego treningu. Wartości i położenia nieaktywnych sił są zerowane (`activate_loads`), a aktywne przesuwane na pierwsze miejsca. Możliwy wynik to także 0 sił.
+* **Położenia** używają parametryzacji stick-breaking jak w D-014, więc kolejność i odstęp 0,12 L są zachowane zawsze. Jedyna siła zajmuje pierwsze miejsce i może leżeć aż do 0,95 L, dlatego każde wyjście obejmuje pełny zakres. Górna granica zależy od liczby aktywnych sił i jest wymuszana po zastosowaniu progu.
+* **Strata:** `α·SmoothL1(F/F_ref)` dla wszystkich trzech wyjść + `β·SmoothL1(ξ)` uśredniona po istniejących siłach. Punkt przejścia δ jest hiperparametrem (`smooth_l1_delta`, domyślnie 0,02, czyli 5 N i 0,02 L). Błędy po normalizacji nie przekraczają 1, więc domyślne δ=1 z PyTorcha działa jak MSE: przy niepewnym istnieniu siły sieć podaje wartość średnią, czyli małą nieistniejącą siłę. Walidacja (szum 1%, próg 5 N, jeden seed):
+
+| δ | Trafność liczby sił | F1 wykrywania | MAE 3 wyjść [N] | MAE sumy sił [N] | MAE momentu [N·m] | Mediana błędu w / σ |
+|---|---|---|---|---|---|---|
+| 1 | 44,9% | 0,383 | 41,6 | 37,9 | 6,3 | 3,3% / 4,7% |
+| 0,1 | 53,2% | 0,419 | 37,4 | 32,9 | 10,7 | 5,3% / 5,6% |
+| **0,02** | **63,1%** | **0,422** | **37,0** | 36,0 | 14,0 | 8,9% / 7,7% |
+
+  Małe δ lepiej rozpoznaje liczbę sił, duże δ lepiej odtwarza moment i pola (Virtual Sensing).
+* **Porównanie z poprzednim modelem** (test, szum 1%, poprzedni → obecny): trafność liczby sił 68,2% → 63,4%, F1 wykrywania 0,414 → 0,422, MAE trzech wartości 39,9 → 37,1 N, MAE sumy sił 38,4 → 36,2 N, MAE momentu 8,5 → 14,1 N·m, mediana błędu ugięcia 4,0% → 8,9%, naprężenia 4,7% → 7,7%.
+* **Metryki i zapis:** kalibrację softmax (ECE) i prawdopodobieństwa K zastąpiły: wpływ progu aktywacji, udziały „za mało/za dużo sił”, F1 wykrywania i MAE trzech wyjść. Checkpoint ma wersję 3. Modele z wersji 1–2, także we wspólnym magazynie (D-029), nie dają się wczytać: aplikacja pomija je na listach i pokazuje w bibliotece z możliwością usunięcia.
+
+**D-032 — Porównanie wielkości i kształtu sieci (2026-12-16; uzupełnia D-031).** `training/architecture_study.py` trenuje 8 sieci różniących się tylko warstwami ukrytymi, każdą z seedami 3, 4 i 5. Sześć tworzy oś wielkości od 3 tys. do 1,1 mln parametrów, a dwie (`1×1200`, `6×115`) mają tyle parametrów co sieć bazowa i inny kształt. Limit epok podniesiono do 400, żeby każdy trening kończył early stopping; dla sieci bazowej z seedem 3 wynik jest identyczny z modelem bazowym. Porównanie dotyczy walidacji, test pozostaje nietknięty. Raport: `reports/architecture_study/report.md`.
+* **Wynik:** sieci poniżej ok. 20 tys. parametrów i sieć jednowarstwowa są wyraźnie słabsze (trafność liczby sił 57–59%, MAE sił 39–40 N). Od 20 tys. do 1,1 mln parametrów średnie są zbliżone (61,8–63,6%, 37,0–37,3 N), a przedziały między seedami się nakładają. Sieć głęboka ma największy rozrzut między seedami (58,9–66,2%).
+* **Model bazowy bez zmian** (128-256-128). Większa sieć nie daje potwierdzonej przewagi przy trzech seedach.
+* **Modele w aplikacji:** biblioteka zawiera po jednym przebiegu każdej architektury, zawsze z seedem 3, a nie najlepszym, żeby nie premiować szczęśliwego losowania. Pozostałe seedy są w przebiegach roboczych (`architektura-<sieć>-seed<n>`). Wszystkie są we wspólnym magazynie (D-029).
+* **Prostszy widok oceny** (prośba użytkownika): zakładka „Skuteczność” pokazuje cztery miary (trafność liczby sił, F1 wykrywania, średni błąd siły, typowy błąd naprężenia), a pozostałe po włączeniu szczegółów. Obliczenia w `evaluation/model_metrics.py` są bez zmian.
+
 ## Otwarte kwestie i historia ich rozstrzygnięć
 
 **Q-001 (rozstrzygnięta w D-023) — Fizyczny „sufit” rozpoznawania liczby sił K (WAŻNE, decyzja przed zamrożeniem domeny w Etapie 4).**

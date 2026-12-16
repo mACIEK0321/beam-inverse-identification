@@ -1,8 +1,8 @@
 {
   "command": "beam_project.training.train_loads",
-  "timestamp_utc": "2026-12-02T21:15:05+00:00",
+  "timestamp_utc": "2026-12-16T12:51:36+00:00",
   "schema_version": 1,
-  "git_commit": "622a0c3856bf4ad7df4ea221256c1f9182756eb9",
+  "git_commit": "22d01152cae4ed8f559f88a84bf741c58227d39e",
   "environment": {
     "python": "3.12.10",
     "platform": "Windows-10-10.0.19045-SP0",
@@ -164,22 +164,66 @@
       "early_stopping_patience": 15,
       "F_ref": 250.0,
       "loss_alpha": 1.0,
-      "loss_beta": 1.0
+      "loss_beta": 1.0,
+      "smooth_l1_delta": 0.02,
+      "activation_threshold_N": 5.0
     }
   },
   "config_path": "C:\\Users\\mkola\\OneDrive\\Pulpit\\studia\\semestr 9\\AI\\projekt 3\\configs\\default.yaml",
   "extra": {
+    "model_format": 3,
     "source": "data\\target",
     "n_train": 28000,
     "n_val": 6000,
-    "best_epoch": 142,
+    "best_epoch": 117,
+    "best_val_loss": 0.22532591223716736,
+    "epochs_run": 132,
+    "stopped_by": "early_stopping",
     "max_epochs": 150,
+    "hyperparameters": {
+      "hidden": [
+        128,
+        256,
+        128
+      ],
+      "activation": "relu",
+      "dropout": 0.0,
+      "lr": 0.001,
+      "weight_decay": 0.01,
+      "batch_size": 256,
+      "max_epochs": 150,
+      "patience": 15,
+      "scheduler": "none",
+      "loss_alpha": 1.0,
+      "loss_beta": 1.0,
+      "F_ref": 250.0,
+      "smooth_l1_delta": 0.02,
+      "activation_threshold": 5.0,
+      "seed": 3,
+      "train_fraction": 1.0,
+      "noise_levels": [
+        0.0,
+        0.01,
+        0.05,
+        0.1
+      ],
+      "max_failures": 2,
+      "layouts": [
+        "S3",
+        "S5",
+        "S8",
+        "S12"
+      ]
+    },
+    "n_parameters": 73734,
+    "train_time_s": 199.5294332000194,
     "pilot": {
       "n": 36,
-      "loss_start": 1.145340085029602,
-      "loss_end": 0.02381594479084015,
-      "count_accuracy": 1.0,
-      "single_clean_force_mae_N": 8.050467491149902
+      "loss_start": 0.5569077730178833,
+      "loss_end": 0.050613921135663986,
+      "count_accuracy": 0.8611111111111112,
+      "force_mae_N": 9.273174012148822,
+      "position_mae_xi": 0.029721179977059364
     }
   }
 }

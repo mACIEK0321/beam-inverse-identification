@@ -7,7 +7,8 @@ from beam_project.evaluation.model_metrics import match_loads
 from beam_project.physics.sensors import clean_all_candidates
 
 
-def sweep_load(model, prep, case, layout, scales, level, seed, load_index, parameter, values, n_fail=0):
+def sweep_load(model, prep, case, layout, scales, level, seed, load_index, parameter, values, n_fail=0,
+               threshold=None):
     """Re-identify the loads for each value of F_i (``parameter='F'``) or x_i in metres (``'x'``).
 
     Every point reuses the same noise seed, so differences come from the load change only.
@@ -28,11 +29,12 @@ def sweep_load(model, prep, case, layout, scales, level, seed, load_index, param
         target = int(np.argsort(x, kind="stable").tolist().index(load_index))
         w, eps = clean_all_candidates(variant, prep["sensor_xi"])
         obs = make_observation(w, eps, layout, level, scales, np.random.default_rng(seed), n_fail=n_fail)
-        pred = identify(model, prep, case.geometry, case.material, obs)
+        pred = identify(model, prep, case.geometry, case.material, obs, threshold)
         true_idx, pred_idx = match_loads(variant.load_F, variant.load_xi, pred.F, pred.xi)
         hit = np.flatnonzero(true_idx == target)
         matched = pred_idx[hit[0]] if hit.size else None
-        rows.append(dict(value=value, true_K=variant.K, pred_K=pred.K, p_true_K=float(pred.prob_K[variant.K-1]),
+        rows.append(dict(value=value, true_K=variant.K, pred_K=pred.K,
+                         **{f"raw_F{i+1}": f for i, f in enumerate(pred.extra["raw_F"])},
                          true_F=variant.load_F[target], true_x=variant.load_x[target],
                          pred_F=pred.F[matched] if matched is not None else np.nan,
                          pred_x=pred.xi[matched] * case.geometry.L if matched is not None else np.nan,

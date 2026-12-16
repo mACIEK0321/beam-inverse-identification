@@ -14,7 +14,7 @@ variable-height cantilever beams. Team: Abdallah Said, Miłosz Stec, Maciej Koł
 | 2. Walidacja solvera | Odtworzono porównanie na 200 belkach. [Raport](reports/forward_validation/report.md) |
 | 3. Czujniki i identyfikowalność | Odtworzono eksperyment dla domeny bazowej i poprawiono obsługę zmienionej domeny. [Raport](reports/identifiability/report.md) |
 | 4. Dane syntetyczne | Gotowe CLI, podział po geometrii, zamrożone obserwacje i zbiór OOD. [Pilot](reports/dataset_pilot/report.md) · [Zbiór docelowy](reports/dataset_target/report.md) |
-| 5–10. Metody odwrotne, ML i benchmarki | Etapy 6, 7 (bez strojenia α/β i 3 seedów) i 8A działają. [Raport ANN na teście](reports/model_ai/metrics.json): trafność K 68,2%, ECE 0,050. Kolejny krok to raport i benchmark klasycznych solverów Etapu 5. |
+| 5–10. Metody odwrotne, ML i benchmarki | Etapy 6, 7 (bez strojenia α/β i 3 seedów) i 8A działają. [Raport ANN na teście](reports/model_ai/metrics.json): model wyłącznie regresyjny (D-031), trafność liczby sił 63,4% przy progu 5 N, MAE wartości sił 37,1 N. [Porównanie 8 architektur z 3 seedami](reports/architecture_study/report.md) (D-032): powyżej ok. 20 tys. parametrów większa sieć nie daje wyraźnej poprawy. Kolejny krok to raport i benchmark klasycznych solverów Etapu 5. |
 | 11. Aplikacja Streamlit | Strony: Modele AI (trening z hiperparametrami, wykresy uczenia i skuteczności, porównanie, biblioteka modeli), Inverse Analysis, Virtual Sensing, Kalkulator (D-027). Jedyny model AI to identyfikator obciążeń (D-030). Tryby 0–3 sprawdzone w przeglądarce. [Zrzuty ekranu](reports/app_screenshots/). |
 | 12. Raport końcowy | Do wykonania po eksperymentach. |
 
@@ -79,6 +79,13 @@ Pilotaż obejmuje 1 000 przypadków i 50 dodatkowych OOD. Zbiór docelowy obejmu
 | `prepared/{val,test,ood}_{0,1,2,3}.npz` | Zamrożone pomiary S8, maski, poziom szumu, seedy i identyfikatory. Indeks odpowiada kolejno 0%, 1%, 5% i 10% w domyślnej konfiguracji. Trening korzysta z `training_observation(..., epoch)`. |
 | `prepared/report.md`, `distributions.png`, `summary.json` w tym samym katalogu | Rozkłady po filtrowaniu oraz porównanie domeny treningowej z OOD. |
 | `run_metadata.json` w każdym katalogu wynikowym | Konfiguracja, seedy, wersje bibliotek i commit nadrzędnego repozytorium. |
+
+Porównanie architektur (ok. 25 minut na 4-rdzeniowym CPU; gotowe treningi są pomijane):
+
+```powershell
+python -m beam_project.training.architecture_study
+python -m beam_project.evaluation.architecture_report
+```
 
 Raporty z pierwszych etapów można odtworzyć poleceniami `python -m beam_project.evaluation.validate_forward` i `python -m beam_project.evaluation.identifiability_report`. Opis powtórzenia z zapisem do oddzielnych katalogów zawiera [audyt](reports/audyt_etapow_0_3.md).
 

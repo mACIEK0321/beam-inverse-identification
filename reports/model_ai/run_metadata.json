@@ -1,8 +1,8 @@
 {
   "command": "beam_project.evaluation.evaluate_loads",
-  "timestamp_utc": "2026-12-04T17:19:37+00:00",
+  "timestamp_utc": "2026-12-16T12:52:20+00:00",
   "schema_version": 1,
-  "git_commit": "622a0c3856bf4ad7df4ea221256c1f9182756eb9",
+  "git_commit": "22d01152cae4ed8f559f88a84bf741c58227d39e",
   "environment": {
     "python": "3.12.10",
     "platform": "Windows-10-10.0.19045-SP0",
@@ -164,15 +164,18 @@
       "early_stopping_patience": 15,
       "F_ref": 250.0,
       "loss_alpha": 1.0,
-      "loss_beta": 1.0
+      "loss_beta": 1.0,
+      "smooth_l1_delta": 0.02,
+      "activation_threshold_N": 5.0
     }
   },
   "config_path": "C:\\Users\\mkola\\OneDrive\\Pulpit\\studia\\semestr 9\\AI\\projekt 3\\configs\\default.yaml",
   "extra": {
     "checkpoint": "C:\\Users\\mkola\\OneDrive\\Pulpit\\studia\\semestr 9\\AI\\projekt 3\\artifacts\\load_identifier\\best.pt",
-    "checkpoint_sha1": "4df11011638ec85f517be4293a3aca982468feac",
+    "checkpoint_sha1": "ca896c9d588fb58fd1668be40f44fe6920cd1b51",
     "source": "data\\target",
     "split": "test",
-    "noise_level": 0.01
+    "noise_level": 0.01,
+    "activation_threshold_N": 5.0
   }
 }

@@ -1,8 +1,20 @@
-# Notatka przekazania (2026-12-15)
+# Notatka przekazania (2026-12-16)
 
-Przeczytaj `CLAUDE.md`, a potem D-027 i D-030 w `DECISIONS.md`. Stan: `python -m pytest -q` daje 155 passed.
+Przeczytaj `CLAUDE.md`, a potem D-027, D-030, D-031 i D-032 w `DECISIONS.md`. Stan: `python -m pytest -q` daje 166 passed.
 
 Projekt ma jeden model AI: identyfikator obciążeń. Detektor osłabienia sztywności usunięto 2026-12-15 (D-030). Nie przywracaj go.
+
+## Zrobione 2026-12-16 (D-031)
+
+* Identyfikator jest wyłącznie regresyjny: dwie głowy po 3 neurony, liczba sił z progu aktywacji (5 N). Nie ma klasyfikatora ani Cross-Entropy.
+* Model bazowy, raport `reports/model_ai/` i zrzuty aplikacji odtworzono. Pełną ścieżkę (trening, zapis, aktywacja) sprawdzono w przeglądarce.
+* Moment i pola są gorsze niż w poprzednim modelu. Kompromis steruje δ (`smooth_l1_delta`); tabela jest w D-031.
+* Stare modele we wspólnym magazynie trzeba wytrenować ponownie albo usunąć (zakładka Biblioteka modeli).
+
+## Porównanie architektur (2026-12-16, D-032)
+
+* 24 treningi (8 architektur × 3 seedy) są w `artifacts/runs/architecture_study/` (tylko lokalnie). Aplikacja pokazuje je z biblioteki (seed 3) i z przebiegów roboczych (seedy 4 i 5).
+* Zakładki „Skuteczność” i „Porównanie modeli” pokazują domyślnie cztery miary; resztę włącza przełącznik.
 
 ## Zrobione 2026-12-04
 
@@ -20,12 +32,12 @@ Solvery `inverse/grid_solver.py` i `inverse/continuous_solver.py` już działaj�
 
 Benchmark uruchom na zamrożonych obserwacjach `val` lub `test` S8 (`LoadData.frozen`), tych samych co ANN.
 
-Pozostałe zaległości: strojenie α i β na walidacji oraz co najmniej 3 seedy (Etap 7), wariant B Virtual Sensing (8B), progi ostrzeżeń (Etap 9).
+Pozostałe zaległości: strojenie α, β, δ i progu aktywacji na walidacji oraz 3 seedy w końcowym porównaniu na teście (Etapy 7 i 10), wariant B Virtual Sensing (8B), progi ostrzeżeń (Etap 9).
 
 ## Uwagi
 
 * Projekt ma własne repozytorium GitHub (D-028) i wspólny magazyn modeli w osobnym repozytorium (D-029, `training/shared_store.py`). Testy magazynu używają fałszywego API (`tests/test_shared_store.py`). Nie wpisuj tokenów do plików w repozytorium.
 
 * Aplikację uruchamiasz poleceniem `python -m streamlit run app.py`. Do testów w przeglądarce użyj Playwright z `channel="msedge"`, bo Chromium nie jest pobrany.
-* `artifacts/runs/` i `artifacts/library/` są puste, a testowe modele usunięto. Aktywny jest model bazowy.
+* `artifacts/runs/` i `artifacts/library/` zawierają tylko modele z D-032. Aktywny jest model bazowy.
 * Nie commituj bez prośby użytkownika.

@@ -13,12 +13,12 @@ def residual_rms(template, prediction, obs, scales):
     return float(np.sqrt(np.mean(diff**2)))
 
 
-def hypotheses(template, prediction, obs, scales, length):
-    """The chosen head and the alternative heads with probabilities and residuals."""
-    rows = []
-    for rank, pred in enumerate([prediction, *prediction.alternatives]):
-        rows.append({"Hipoteza": "wybrana" if rank == 0 else "alternatywna", "K": pred.K,
-                     "P(K)": float(pred.prob_K[pred.K - 1]), "Residual RMS": residual_rms(template, pred, obs, scales),
-                     "Siły [N]": ", ".join(f"{f:.0f}" for f in pred.F),
-                     "Położenia [mm]": ", ".join(f"{1000 * x * length:.0f}" for x in pred.xi)})
-    return pd.DataFrame(rows).sort_values("K").reset_index(drop=True)
+def network_outputs(prediction, length):
+    """The three force outputs of the network and what remains of them after the activation threshold."""
+    raw, threshold = prediction.extra["raw_F"], prediction.extra["threshold"]
+    active = raw >= threshold
+    force, position = np.zeros(len(raw)), np.zeros(len(raw))
+    force[active], position[active] = prediction.F, 1000 * prediction.xi * length
+    return pd.DataFrame({"Wyjście": [f"F{i+1}" for i in range(len(raw))], "Wartość z sieci [N]": raw,
+                         "Stan": np.where(active, "aktywna", "nieaktywna (zerowana)"),
+                         "Siła po progu [N]": force, "Położenie po progu [mm]": position})

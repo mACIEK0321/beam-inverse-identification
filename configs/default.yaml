@@ -67,5 +67,7 @@ training:                      # stage 7 start values (not result requirements)
   max_epochs: 150
   early_stopping_patience: 15
   F_ref: 250.0                 # [N] force normalisation
-  loss_alpha: 1.0
-  loss_beta: 1.0
+  loss_alpha: 1.0              # weight of the force-value loss (all three outputs)
+  loss_beta: 1.0               # weight of the position loss (existing loads only)
+  smooth_l1_delta: 0.02        # quadratic -> linear transition on F/F_ref and xi (0.02 = 5 N), D-031
+  activation_threshold_N: 5.0  # [N] force outputs below it are treated as non-existing loads, D-031

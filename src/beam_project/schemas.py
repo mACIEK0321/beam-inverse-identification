@@ -306,7 +306,6 @@ class InversePrediction:
     K: int
     F: np.ndarray                     # [N], sorted by position, shape (K,)
     xi: np.ndarray                    # [-], ascending, shape (K,)
-    prob_K: np.ndarray | None = None  # class probabilities for K = 1, 2, 3 (ML only)
     residual: float = float("nan")    # normalised residual on the active channels
     status: str = "ok"                # see stage 9 statuses
     time_s: float = float("nan")      # wall time of the prediction [s]

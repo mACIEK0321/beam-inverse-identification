@@ -10,9 +10,9 @@ Stick-breaking with ``v in [0, 1]^K`` (box bounds -> usable directly with
     xi_i = lo + S (1 - remaining_i) + (i - 1) d
 
 Every v in the box maps to a valid, ordered configuration and every valid configuration
-has a preimage, so a solver can never leave the domain. The ML heads of stage 7 use the
-equivalent softmax form from the plan (K + 1 shares); :func:`xi_from_shares` implements
-it so both share one definition.
+has a preimage, so a solver can never leave the domain. The position head of the network uses the
+same stick-breaking form (``models/load_identifier.py``, D-031); :func:`xi_from_shares` is the
+equivalent softmax form from the plan (K + 1 shares).
 """
 
 from __future__ import annotations

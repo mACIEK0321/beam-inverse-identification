@@ -19,7 +19,9 @@ from beam_project.physics.sensors import layout_from_config
 from beam_project.schemas import BeamCase, BeamGeometry, Material
 
 SPLITS = {"val": "walidacja", "test": "test", "ood": "OOD (nowe geometrie)"}
-EVALUATION_VERSION = 1
+EVALUATION_VERSION = 2
+THRESHOLDS = (1, 2, 3, 5, 7.5, 10, 12.5, 15, 20, 25, 30, 40, 50)  # [N] activation thresholds of the sweep
+COUNT_LABELS = [0, 1, 2, 3]  # predicted counts: 0 means that no output reached the threshold
 
 
 def file_digest(path):
@@ -36,25 +38,26 @@ def match_loads(true_F, true_xi, pred_F, pred_xi, f_scale=250.0):
 
 
 @torch.inference_mode()
-def predict_split(model, data, split, level):
-    """One row per case of the frozen split with true and predicted loads (chosen head)."""
+def predict_split(model, data, split, level, threshold=None):
+    """One row per case of the frozen split with true loads, predicted loads after thresholding and the raw
+    force outputs ``raw_F1..3``. ``threshold=None`` uses the value stored with the model."""
     from beam_project.models.load_identifier import predict_arrays
 
     x, cls, force, xi = data.frozen(split, level).tensors
-    pred = predict_arrays(model, x)
+    pred = predict_arrays(model, x, threshold)
     idx = np.flatnonzero(data.frame.split == split)
-    true_K = cls.numpy() + 1
-    frame = prediction_frame(data.frame.iloc[idx], true_K, force.numpy(), xi.numpy(), pred["K"], pred["F"],
-                             pred["xi"], level, extra=dict(confidence=pred["prob"].max(1)))
+    frame = prediction_frame(data.frame.iloc[idx], cls.numpy() + 1, force.numpy(), xi.numpy(), pred["K"], pred["F"],
+                             pred["xi"], level)
     for k in range(3):
-        frame[f"p_K{k+1}"] = pred["prob"][:, k]
+        frame[f"raw_F{k+1}"] = pred["raw_F"][:, k]
     return frame
 
 
 def prediction_frame(meta, true_K, true_F, true_xi, pred_K, pred_F, pred_xi, level, extra=None):
     """One row per case with true and predicted loads (padded to 3 slots) and the per-case errors used by
-    :func:`summarize`. Shared by the networks and the classical solvers; ``pred_K = 0`` marks a case
-    without a valid prediction (counted as a wrong K, zero predicted load)."""
+    :func:`summarize`. Shared by the network and the classical solvers; ``pred_K = 0`` marks a case
+    without any predicted load (counted as a wrong K, zero predicted load). Absent loads are NaN in the table;
+    ``force_mae_all_N`` treats them as 0 N and is defined for every case."""
     true_K = np.asarray(true_K, dtype=int)
     true_F, true_xi, pred_F, pred_xi = (np.asarray(v, dtype=float) for v in (true_F, true_xi, pred_F, pred_xi))
     pred_K = np.asarray(pred_K, dtype=int)
@@ -78,6 +81,7 @@ def prediction_frame(meta, true_K, true_F, true_xi, pred_K, pred_F, pred_xi, lev
     frame["moment_true_Nm"] = np.nansum(true_F * true_xi, 1) * L
     frame["moment_pred_Nm"] = np.nansum(pred_F * pred_xi, 1) * L
     frame["moment_error_Nm"] = abs(frame.moment_pred_Nm - frame.moment_true_Nm)
+    frame["force_mae_all_N"] = abs(np.nan_to_num(pred_F) - np.nan_to_num(true_F)).mean(1)
     same = true_K == pred_K
     with np.errstate(invalid="ignore"):
         frame["force_mae_N"] = np.where(same, np.nanmean(np.where(same[:, None], abs(pred_F - true_F), 0), 1),
@@ -115,51 +119,62 @@ def detection_metrics(frame, tolerance=0.05):
                 matched_force_mae_N=float(np.mean(force_errors)) if force_errors else float("nan"))
 
 
+def _macro_f1(truth, pred):
+    return float(f1_score(truth, pred, average="macro", labels=[1, 2, 3], zero_division=0))
+
+
 def summarize(frame):
+    """Scores of one split. ``confusion`` has the true counts 1..3 in rows and the predicted 0..3 in columns."""
     truth, pred = frame.true_K.to_numpy(), frame.pred_K.to_numpy()
     return dict(n=len(frame), geometries=int(frame.geometry_id.nunique()),
                 accuracy=float(np.mean(truth == pred)),
-                macro_f1=float(f1_score(truth, pred, average="macro", labels=[1, 2, 3], zero_division=0)),
-                confusion=confusion_matrix(truth, pred, labels=[1, 2, 3]).tolist(),
+                macro_f1=_macro_f1(truth, pred),
+                confusion=confusion_matrix(truth, pred, labels=COUNT_LABELS)[1:].tolist(),
+                missing_share=float(np.mean(pred < truth)), extra_share=float(np.mean(pred > truth)),
+                force_mae_all_N=float(frame.force_mae_all_N.mean()),
                 force_mae_correct_K_N=float(frame.force_mae_N.mean()),
                 position_mae_correct_K_mm=float(frame.position_mae_mm.mean()),
                 sum_force_mae_N=float(frame.sum_force_error_N.mean()),
                 sum_force_rel_error=float((frame.sum_force_error_N / frame.sum_F_true).mean()),
-                moment_mae_Nm=float(frame.moment_error_Nm.mean()),
-                correct_K_share=float(np.mean(truth == pred)))
+                moment_mae_Nm=float(frame.moment_error_Nm.mean()))
 
 
 def per_k(frame):
     rows = []
     for k, group in frame.groupby("true_K"):
         rows.append(dict(K=int(k), n=len(group), accuracy=float((group.pred_K == k).mean()),
+                         force_mae_all_N=float(group.force_mae_all_N.mean()),
                          force_mae_N=float(group.force_mae_N.mean()),
                          position_mae_mm=float(group.position_mae_mm.mean()),
                          sum_force_mae_N=float(group.sum_force_error_N.mean())))
     return pd.DataFrame(rows)
 
 
-def calibration(frame, bins=8):
-    """Reliability of the K softmax: mean confidence vs empirical accuracy per confidence bin."""
-    edges = np.linspace(1/3, 1, bins + 1)
-    which = np.clip(np.digitize(frame.confidence, edges) - 1, 0, bins - 1)
-    correct = (frame.true_K == frame.pred_K).to_numpy()
+def threshold_sweep(frame, thresholds=THRESHOLDS):
+    """Load count and force errors as a function of the activation threshold, from the raw force outputs."""
+    raw = frame[["raw_F1", "raw_F2", "raw_F3"]].to_numpy()
+    true_F = frame[["true_F1", "true_F2", "true_F3"]].fillna(0).to_numpy()
+    truth = frame.true_K.to_numpy()
     rows = []
-    for b in range(bins):
-        sel = which == b
-        if sel.any():
-            rows.append(dict(confidence=float(frame.confidence[sel].mean()), accuracy=float(correct[sel].mean()),
-                             n=int(sel.sum())))
-    table = pd.DataFrame(rows)
-    ece = float((abs(table.confidence - table.accuracy) * table.n).sum() / table.n.sum()) if len(table) else np.nan
-    return table, ece
+    for threshold in thresholds:
+        active = raw >= threshold
+        count = active.sum(1)
+        kept = np.where(active, raw, 0.0)
+        kept = np.take_along_axis(kept, np.argsort(~active, axis=1, kind="stable"), 1)
+        rows.append(dict(threshold_N=float(threshold), accuracy=float(np.mean(count == truth)),
+                         macro_f1=_macro_f1(truth, count), missing_share=float(np.mean(count < truth)),
+                         extra_share=float(np.mean(count > truth)),
+                         force_mae_all_N=float(abs(kept - true_F).mean())))
+    return pd.DataFrame(rows)
 
 
-def noise_sweep(model, data, split, levels):
+def noise_sweep(model, data, split, levels, threshold=None):
     rows = []
     for level in levels:
-        s = summarize(predict_split(model, data, split, level))
+        frame = predict_split(model, data, split, level, threshold)
+        s = summarize(frame)
         rows.append(dict(noise_level=level, accuracy=s["accuracy"], macro_f1=s["macro_f1"],
+                         detection_f1=detection_metrics(frame)["f1"], force_mae_all_N=s["force_mae_all_N"],
                          force_mae_N=s["force_mae_correct_K_N"], position_mae_mm=s["position_mae_correct_K_mm"],
                          sum_force_mae_N=s["sum_force_mae_N"], moment_mae_Nm=s["moment_mae_Nm"]))
     return pd.DataFrame(rows)
@@ -219,9 +234,10 @@ def field_errors(frame, data, cfg, max_cases=None, seed=0):
     return per_case, profile, summary
 
 
-def compute_load_evaluation(checkpoint, cfg, source, split, level, max_field_cases=600):
+def compute_load_evaluation(checkpoint, cfg, source, split, level, max_field_cases=600, threshold=None):
     """Evaluation of one checkpoint on a frozen split, without caching.
 
+    ``threshold`` [N] overrides the activation threshold stored with the model.
     Returns ``(result, predictions, field_cases)``: the JSON-serialisable bundle used by the app and the CLI,
     one row per case with the predicted loads, and per-case Virtual Sensing errors.
     """
@@ -233,24 +249,33 @@ def compute_load_evaluation(checkpoint, cfg, source, split, level, max_field_cas
     data = LoadData(source, cfg)
     if prep != data.prep:
         raise ValueError("checkpoint preprocessing differs from the selected dataset")
-    frame = predict_split(model, data, split, level)
-    table, ece = calibration(frame)
+    threshold = model.activation_threshold if threshold is None else float(threshold)
+    frame = predict_split(model, data, split, level, threshold)
     field_cases, profile, field = field_errors(frame, data, cfg, max_field_cases)
-    result = dict(split=split, level=level, source=str(source), summary=dict(summarize(frame), ece=ece),
+    result = dict(split=split, level=level, source=str(source), activation_threshold_N=threshold,
+                  summary=summarize(frame), detection=detection_metrics(frame),
                   per_k=per_k(frame).to_dict("records"),
-                  noise_sweep=noise_sweep(model, data, split, cfg["noise"]["levels"]).to_dict("records"),
-                  calibration=table.to_dict("records"), field=field, field_profile=profile.to_dict("records"))
+                  noise_sweep=noise_sweep(model, data, split, cfg["noise"]["levels"], threshold).to_dict("records"),
+                  threshold_sweep=threshold_sweep(frame).to_dict("records"), field=field,
+                  field_profile=profile.to_dict("records"))
     return result, frame, field_cases
 
 
-def evaluate_load_model(checkpoint, cfg, source, split="val", level=None, max_field_cases=600, cache=True):
+def evaluate_load_model(checkpoint, cfg, source, split="val", level=None, max_field_cases=600, cache=True,
+                        threshold=None):
     """Full evaluation bundle of a load-identifier checkpoint; cached next to the checkpoint.
 
-    The cache is keyed by the checkpoint digest, so copies in the model library stay valid.
+    The cache is keyed by the checkpoint digest, so copies in the model library stay valid. Files are written
+    only for the activation threshold stored with the model; other thresholds are what-if analyses.
     """
+    from beam_project.models.load_identifier import load_model
+
     level = cfg["noise"]["base_level"] if level is None else level
     checkpoint = Path(checkpoint)
     folder = checkpoint.parent / "evaluation"
+    stored_threshold = load_model(checkpoint)[0].activation_threshold
+    threshold = stored_threshold if threshold is None else float(threshold)
+    cache = cache and threshold == stored_threshold
     stem = f"{split}_{level:g}"
     digest = file_digest(checkpoint)
     if cache and (folder / f"{stem}.json").is_file():
@@ -259,7 +284,7 @@ def evaluate_load_model(checkpoint, cfg, source, split="val", level=None, max_fi
                 and (folder / f"{stem}_predictions.parquet").is_file():
             stored["predictions"] = pd.read_parquet(folder / f"{stem}_predictions.parquet")
             return _tables(stored)
-    result, frame, _ = compute_load_evaluation(checkpoint, cfg, source, split, level, max_field_cases)
+    result, frame, _ = compute_load_evaluation(checkpoint, cfg, source, split, level, max_field_cases, threshold)
     result.update(version=EVALUATION_VERSION, checkpoint_sha1=digest)
     if cache:
         folder.mkdir(exist_ok=True)
@@ -270,7 +295,7 @@ def evaluate_load_model(checkpoint, cfg, source, split="val", level=None, max_fi
 
 
 def _tables(result):
-    for key in ("per_k", "noise_sweep", "calibration", "field_profile"):
+    for key in ("per_k", "noise_sweep", "threshold_sweep", "field_profile"):
         result[key] = pd.DataFrame(result[key])
     return result
 

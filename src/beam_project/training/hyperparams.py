@@ -15,7 +15,9 @@ def load_hyperparameters(cfg, overrides=None):
               lr=float(t["lr"]), weight_decay=0.01, batch_size=int(t["batch_size"]),
               max_epochs=int(t["max_epochs"]), patience=int(t["early_stopping_patience"]),
               scheduler="none", loss_alpha=float(t["loss_alpha"]), loss_beta=float(t["loss_beta"]),
-              F_ref=float(t["F_ref"]), seed=int(cfg["seeds"]["training"]), train_fraction=1.0,
+              F_ref=float(t["F_ref"]), smooth_l1_delta=float(t["smooth_l1_delta"]),
+              activation_threshold=float(t["activation_threshold_N"]),
+              seed=int(cfg["seeds"]["training"]), train_fraction=1.0,
               noise_levels=[float(r) for r in cfg["noise"]["levels"]], max_failures=2,
               layouts=list(cfg["sensors"]["layouts"]))
     unknown = set(overrides or {}) - set(hp)
@@ -27,6 +29,10 @@ def load_hyperparameters(cfg, overrides=None):
         raise ValueError("train_fraction must lie in (0, 1]")
     if hp["loss_alpha"] < 0 or hp["loss_beta"] < 0 or hp["F_ref"] <= 0:
         raise ValueError("loss weights must be non-negative and F_ref positive")
+    if hp["smooth_l1_delta"] <= 0:
+        raise ValueError("smooth_l1_delta must be positive")
+    if not 0 < hp["activation_threshold"] < cfg["domain"]["F"][1]:
+        raise ValueError("activation_threshold must lie between 0 N and the largest force of the domain")
     if not hp["noise_levels"] or min(hp["noise_levels"]) < 0:
         raise ValueError("select at least one non-negative noise level")
     if not hp["layouts"] or not set(hp["layouts"]) <= set(cfg["sensors"]["layouts"]):

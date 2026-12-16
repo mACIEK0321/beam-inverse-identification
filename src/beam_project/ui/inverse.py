@@ -5,7 +5,7 @@ import streamlit as st
 
 from beam_project import units
 from beam_project.data.measurement_csv import observation_frame
-from beam_project.evaluation.diagnostics import hypotheses, residual_rms
+from beam_project.evaluation.diagnostics import network_outputs, residual_rms
 from beam_project.evaluation.model_metrics import match_loads
 from beam_project.physics.forward import physical_limit_violations, solve_forward
 from beam_project.physics.geometry import outside_training_domain
@@ -13,7 +13,7 @@ from beam_project.ui.common import identification_scenario
 from beam_project.visualization.forward_app import geometry_chart
 from beam_project.visualization.inverse_app import (field_difference_chart, loads_comparison_chart,
                                                     reconstructed_field)
-from beam_project.visualization.model_charts import activation_chart, probability_chart, sweep_charts
+from beam_project.visualization.model_charts import activation_chart, force_outputs_chart, sweep_charts
 
 FIELDS = {"Ugięcie": "w", "Naprężenie": "sigma_top", "Moment": "M"}
 
@@ -25,12 +25,11 @@ def reading_table(obs):
         st.download_button("Pobierz pomiary CSV", frame.to_csv(index=False), "pomiary.csv", "text/csv")
 
 
-def force_table(pred, length):
-    return pd.DataFrame({"Siła": np.arange(1, pred.K+1), "Wartość [N]": pred.F,
-                         "Położenie [mm]": units.m_to_mm(pred.xi*length)})
-
-
 def domain_warnings(s):
+    if not s.prediction.K:
+        st.warning(f"Żadne wyjście sieci nie osiągnęło progu aktywacji {s.threshold:g} N, więc model nie wskazał "
+                   "żadnej siły. Obniż próg w panelu bocznym albo sprawdź pomiary.")
+        return
     response = solve_forward(s.inferred)
     if outside_training_domain(s.inferred, s.cfg) or physical_limit_violations(s.inferred, response, s.cfg["filters"]):
         st.warning("Parametry belki lub odtworzona odpowiedź wykraczają poza domenę treningową.")
@@ -68,7 +67,8 @@ def inverse_page():
     s = identification_scenario(
         "Inverse Analysis",
         "Identyfikacja nieznanych sił na podstawie pomiarów. Model widzi tylko geometrię, materiał oraz "
-        "zaszumione ugięcia i odkształcenia z czujników — nie zna liczby, wartości ani położeń sił.")
+        "zaszumione ugięcia i odkształcenia z czujników — nie zna liczby, wartości ani położeń sił. Przewiduje trzy "
+        "wartości i trzy położenia sił, a liczba sił wynika z progu aktywacji.")
     pred, truth, L = s.prediction, s.truth, s.geometry.L
     residual = residual_rms(s.template, pred, s.obs, s.scales)
     show_truth = truth is not None and st.toggle("Pokaż prawdę i błędy modelu", value=True, key="w_show_truth")
@@ -92,10 +92,11 @@ def inverse_page():
         st.plotly_chart(loads_comparison_chart(L, truth if show_truth else None,
                                                [("ANN", pred), *comparisons]), key="loads_cmp")
     with right:
-        st.markdown("**Pewność co do liczby sił**")
-        st.plotly_chart(probability_chart(pred.prob_K, truth.K if show_truth else None), key="prob_k")
-        st.caption("Softmax głowy klasyfikacyjnej. Nie jest pełną miarą niepewności — fizycznie różne "
-                   "konfiguracje mogą dawać prawie te same pomiary (DECISIONS Q-001).")
+        st.markdown("**Wyjścia głowy wartości sił i próg aktywacji**")
+        st.plotly_chart(force_outputs_chart(pred.extra["raw_F"], s.threshold, truth.load_F if show_truth else None),
+                        key="force_outputs")
+        st.caption("Wyjścia poniżej progu (szare) oznaczają brak siły. Wartość bliska progu to sygnał, że liczba sił "
+                   "jest niepewna — różne konfiguracje mogą dawać prawie te same pomiary (DECISIONS Q-001).")
 
     if show_truth:
         rows = []
@@ -105,17 +106,16 @@ def inverse_page():
                          "Błąd siły [N]": pred.F[p] - truth.load_F[t],
                          "Prawda x [mm]": units.m_to_mm(truth.load_x[t]), "ANN x [mm]": units.m_to_mm(pred.xi[p]*L),
                          "Błąd położenia [mm]": units.m_to_mm(pred.xi[p]*L - truth.load_x[t])})
-        st.markdown("**Dopasowanie sił (przypisanie węgierskie)**")
-        st.dataframe(pd.DataFrame(rows).round(1), hide_index=True)
+        if rows:
+            st.markdown("**Dopasowanie sił (przypisanie węgierskie)**")
+            st.dataframe(pd.DataFrame(rows).round(1), hide_index=True)
         if pred.K != truth.K:
             st.caption("Model wskazał inną liczbę sił — niedopasowane siły nie mają pary w tabeli.")
-    else:
-        st.dataframe(force_table(pred, L).round(1), hide_index=True)
 
-    st.markdown("**Hipotezy wszystkich głów sieci**")
-    st.dataframe(hypotheses(s.template, pred, s.obs, s.scales, L).round(3), hide_index=True)
-    st.caption("Każda głowa proponuje rozwiązanie dla innego K. Podobny residual dla kilku hipotez oznacza "
-               "niejednoznaczność pomiarów, a nie błąd sieci.")
+    st.markdown("**Wyjścia sieci przed progiem i po progu**")
+    st.dataframe(network_outputs(pred, L).round(1), hide_index=True)
+    st.caption(f"Liczba sił to liczba wyjść o wartości co najmniej {s.threshold:g} N. Wartości i położenia "
+               "nieaktywnych sił są zerowane i nie trafiają do solvera.")
 
     st.plotly_chart(geometry_chart(s.inferred), key="inverse_beam")
     if truth is not None:
@@ -125,7 +125,8 @@ def inverse_page():
         x = encode_observation(s.prep, s.geometry, s.material, s.obs).unsqueeze(0)
         st.plotly_chart(activation_chart(layer_activations(s.model, x)), key="activations")
         st.caption("Wejście: 6 cech belki, 12 ugięć, 12 odkształceń i 24 maski dostępności (po normalizacji). "
-                   "Kolejne paski pokazują aktywacje neuronów warstw ukrytych i logity klasyfikatora K "
+                   "Kolejne paski pokazują aktywacje neuronów warstw ukrytych oraz wyjścia obu głów: "
+                   "wartości i położenia trzech sił przed progiem "
                    "(niebieski — dodatnie, czerwony — ujemne, skala względem maksimum warstwy).")
     reading_table(s.obs)
 
@@ -149,16 +150,16 @@ def sensitivity_section(s):
     values = np.linspace(0.05*L, L, points) if parameter == "x" else np.linspace(5, 300, points)
     table = sweep_load(s.model, s.prep, truth, s.obs.layout, s.scales, s.obs.noise_level,
                        int(st.session_state.get("w_seed", 42)), index, parameter, values,
-                       n_fail=int(st.session_state.get("w_fail", 0)))
-    first, second = sweep_charts(table, parameter, "mm" if parameter == "x" else "N")
+                       n_fail=int(st.session_state.get("w_fail", 0)), threshold=s.threshold)
+    first, second = sweep_charts(table, parameter, "mm" if parameter == "x" else "N", s.threshold)
     lo, hi = s.cfg["domain"]["load_xi"] if parameter == "x" else s.cfg["domain"]["F"]
     scale = 1000 * L if parameter == "x" else 1
     for fig in (first, second):
         fig.add_vrect(x0=lo*scale, x1=hi*scale, fillcolor="#f2f6fb", line_width=0, layer="below")
     left, right = st.columns(2)
     left.plotly_chart(first, key="sweep_value")
-    right.plotly_chart(second, key="sweep_prob")
-    st.caption(f"Jasne tło: zakres z danych treningowych. Trafne K w {np.mean(table.pred_K == table.true_K):.0%} "
+    right.plotly_chart(second, key="sweep_outputs")
+    st.caption(f"Jasne tło: zakres z danych treningowych. Trafna liczba sił w {np.mean(table.pred_K == table.true_K):.0%} "
                "punktów przeglądu.")
 
 
@@ -212,7 +213,8 @@ def model_level_field_errors(s):
     with st.expander("Jak dobrze model odtwarza pola na całym zbiorze walidacyjnym?"):
         if not st.toggle("Oblicz (kilka sekund, wynik zapisuje się przy modelu)", key="w_vs_global"):
             return
-        result = cached_load_evaluation(str(s.run.checkpoint), str(s.run.source), "val", s.cfg["noise"]["base_level"])
+        result = cached_load_evaluation(str(s.run.checkpoint), str(s.run.source), "val", s.cfg["noise"]["base_level"],
+                                        s.threshold)
         field = result["field"]
         cols = st.columns(4)
         cols[0].metric("RMSE ugięcia poza czujnikami", f"{field['w_rmse_unseen_mm']:.3f} mm")

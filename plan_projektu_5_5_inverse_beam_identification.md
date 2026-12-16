@@ -389,9 +389,9 @@ Dla danej geometrii i zadanych pozycji potencjalnych obciążeń odpowiedź belk
 - [x] Normalizować pozycje do `xi=x/L`; wartości sił np. do `Fi/F_ref`, `F_ref=250 N`.
 - [x] Dla ugięć i odkształceń stosować oddzielne skale. Brakujący pomiar po skalowaniu zastąpić zerem i dołączyć maskę; do klasycznego solvera przekazywać wyłącznie aktywne kanały.
 - [x] W MVP stałe pozycje czujników są częścią kontraktu; aby obsłużyć dowolne pozycje w przyszłości, trzeba jawnie uwzględnić współrzędne w wejściu i trenować na takich układach.
-- [x] Przygotować target `K-1` dla klasyfikatora oraz uporządkowane pozycje i siły dla poszczególnych klas.
+- [x] Przygotować uporządkowane pozycje i siły, po trzy na przypadek; nieistniejąca siła ma wartość 0 (D-031).
 - [x] Zapisać normalizatory razem z wersją modelu. Nie normalizować przez prawdziwe obciążenie ani przez maksimum prawdziwego pola konkretnego przypadku.
-  > **Realizacja:** `data/dataset.py` (`encode`, `LoadData`: 54 cechy, skale `s_w`/`s_eps` i normalizacja z treningu, brak = 0 + maska, cel `K-1`, posortowane siły z paddingiem), `models/load_identifier.encode_observation` dla aplikacji; preprocessing zapisany w checkpoincie. Siły normalizowane przez `F_ref` w stracie. Sprawdzone 2026-12-04 przeglądem kodu i testami `tests/test_dataset.py`.
+  > **Realizacja:** `data/dataset.py` (`encode`, `LoadData`: 54 cechy, skale `s_w`/`s_eps` i normalizacja z treningu, brak = 0 + maska, posortowane siły z paddingiem), `models/load_identifier.encode_observation` dla aplikacji; preprocessing zapisany w checkpoincie. Siły normalizowane przez `F_ref` w stracie. Sprawdzone 2026-12-04 przeglądem kodu i testami `tests/test_dataset.py`.
 
 Wektor wejściowy dla ANN w MVP: `[L,b,h0,h1,h2,E]` (6 wartości) + 12 ugięć + 12 odkształceń + 12 masek ugięcia + 12 masek odkształcenia = **54 cechy**. Współrzędne 12 pozycji są znane i stałe. Poziom szumu nie musi być cechą wejściową; jeśli jest znany i zostanie dodany, podać tę samą informację metodom porównawczym.
 
@@ -401,7 +401,7 @@ Wektor wejściowy dla ANN w MVP: `[L,b,h0,h1,h2,E]` (6 wartości) + 12 ugięć +
 
 **Cel:** estymacja liczby sił oraz ich wartości i położeń z pomiarów.
 
-Proponowana architektura: sieć MLP ze wspólną częścią i czterema głowami. Jedna klasyfikuje liczbę sił, pozostałe trzy są wyspecjalizowane dla `K=1`, `K=2`, `K=3`.
+Architektura (D-031, zastępuje pierwotny wariant z klasyfikatorem i trzema głowami): sieć MLP ze wspólną częścią i dwiema głowami regresyjnymi po trzy neurony. Liczba sił wynika z progu aktywacji.
 
 ```text
 54 cechy wejściowe
@@ -411,25 +411,23 @@ Dense(128) + ReLU
 Dense(256) + ReLU
      ↓
 Dense(128) + ReLU
-     ├── Count head: 3 logity dla K=1,2,3
-     ├── Regression head K=1: 1 siła, 1 pozycja
-     ├── Regression head K=2: 2 siły, 2 pozycje
-     └── Regression head K=3: 3 siły, 3 pozycje
+     ├── Force head: F1, F2, F3 w [0, 250] N (brak siły = 0 N)
+     └── Position head: ξ1, ξ2, ξ3
 ```
 
 - [x] Zaimplementować model w PyTorch.
-- [x] Parametryzować wyjścia sił tak, aby pozostawały w `[10,250] N` (np. skalowany sigmoid). Dla pozycji wymusić kolejność, zakres `[.15,.95]` i odstęp `.12`. Przykład: użyć `K+1` dodatnich udziałów z softmax do podziału wolnego miejsca `S=.95-.15-(K-1)*.12`, a pozycje liczyć kumulacyjnie z minimalnym odstępem.
-- [x] Podczas treningu liczyć loss klasyfikacyjny dla wszystkich przykładów, a loss regresyjny tylko z głowy odpowiadającej prawdziwemu `K` danego przykładu.
-- [x] Podczas inferencji wybrać `K=argmax(pK)` i użyć odpowiadającej głowy. Zachować prawdopodobieństwa klas oraz alternatywne konfiguracje do późniejszej diagnostyki.
-- [x] Użyć Cross-Entropy dla liczby sił oraz Huber / Smooth L1 dla znormalizowanych wartości sił i pozycji.
-- [ ] Początkowa funkcja straty: `loss = CE(K) + alpha*Huber(F/F_ref) + beta*Huber(xi)`; wagi startowe `alpha=beta=1`, dostosować na walidacji. Każdy składnik regresji uśredniać po aktywnych siłach.
-  > **Realizacja:** częściowo: strata zaimplementowana w `models/load_identifier.objective` (α=β=1, uśrednianie po aktywnych siłach), α i β można zmieniać w aplikacji; brak systematycznego strojenia na walidacji.
+- [x] Parametryzować wyjścia sił tak, aby pozostawały w `[0,250] N` (skalowany sigmoid). Dla pozycji wymusić kolejność, zakres `[.15,.95]` i odstęp `.12` (stick-breaking, D-014 i D-031).
+- [x] Podczas treningu liczyć loss wartości dla wszystkich trzech sił, a loss położeń tylko dla sił istniejących.
+- [x] Podczas inferencji wyznaczyć `K` jako liczbę sił o wartości co najmniej równej progowi aktywacji (domyślnie 5 N) i wyzerować wartości oraz położenia pozostałych.
+- [x] Użyć Smooth L1 (bez Cross-Entropy) dla znormalizowanych wartości sił i pozycji.
+- [ ] Początkowa funkcja straty: `loss = alpha*SmoothL1(F/F_ref) + beta*SmoothL1(xi)`; wagi startowe `alpha=beta=1`, dostosować na walidacji.
+  > **Realizacja:** częściowo: strata zaimplementowana w `models/load_identifier.objective` (α=β=1, δ=0,02 wybrane z trzech wartości na walidacji, D-031), α, β i δ można zmieniać w aplikacji; brak systematycznego strojenia α i β.
 - [x] Użyć AdamW, startowego learning rate `1e-3`, batch size 256, maks. 150 epok i early stopping po np. 15 epokach bez poprawy walidacji. To parametry startowe, nie wymagania wyniku.
 - [x] W pilotażu najpierw sprawdzić overfitting na kilkudziesięciu przykładach i prosty wariant jednego obciążenia bez szumu.
 - [x] Następnie trenować dla 1–3 sił z augmentacją szumu i masek (np. układ losowany z 3/5/8/12 oraz awaria pojedynczego kanału).
-  > **Realizacja:** `models/load_identifier.py`, `training/train_loads.py` (pilot: 36 czystych przypadków, strata 1,15→0,024, trafność K 100%), augmentacja `LoadData.training` (D-024). Model bazowy: `artifacts/load_identifier/`, raport testowy `reports/model_ai/` (trafność K 68,2%, ECE 0,050, MAE sumy sił 38,4 N).
+  > **Realizacja:** `models/load_identifier.py`, `training/train_loads.py` (pilot: 36 czystych przypadków, strata 0,56→0,051, trafność liczby sił 86%), augmentacja `LoadData.training` (D-024). Model bazowy: `artifacts/load_identifier/`, raport testowy `reports/model_ai/` (trafność liczby sił 63,4% przy progu 5 N, MAE wartości sił 37,1 N, MAE sumy sił 36,2 N).
 - [ ] Zapisać najlepszy checkpoint według walidacyjnej funkcji straty, historię treningu i konfigurację. Co najmniej trzy niezależne seedy treningu w końcowych porównaniach, o ile zasoby pozwalają.
-  > **Realizacja:** częściowo: najlepszy checkpoint wg straty walidacyjnej, `history.json` i `run_metadata.json` są zapisywane; brak porównania ≥3 seedów.
+  > **Realizacja:** częściowo: najlepszy checkpoint wg straty walidacyjnej, `history.json` i `run_metadata.json` są zapisywane. Porównanie 8 architektur z 3 seedami na walidacji jest w `reports/architecture_study/` (`training/architecture_study.py`, D-032); brak 3 seedów w końcowym porównaniu metod na teście (Etap 10).
 
 Opcjonalny prostszy benchmark ML: klasyfikator Random Forest dla `K` i oddzielne regresory Random Forest dla każdego `K`. Nie jest konieczny do MVP, ale pozwala ocenić, czy ANN daje przewagę nad prostszym modelem tablicowym.
 
@@ -470,8 +468,9 @@ Zaleta: odpowiedź wynika z mechaniki i spełnia warunki brzegowe w ramach przyj
 
 - [ ] Obliczyć znormalizowany residual między pomiarami a predykcją fizyczną (użyć tylko aktywnych kanałów). Progi ostrzeżeń ustalić na walidacji; zależnie od szumu i liczby kanałów.
 - [ ] Sprawdzić zgodność domeny wejściowej, liczbę aktywnych czujników i warunki fizyczne rekonstruowanej konfiguracji.
-- [ ] Zapisywać prawdopodobieństwa klas `K`; sprawdzić ich kalibrację na walidacji. Sam softmax nie jest miarą całkowitej niepewności rozwiązania.
-- [ ] Wykorzystać wyniki z różnych startów klasycznego solvera lub alternatywne głowy ANN do znalezienia różnych konfiguracji o podobnym residualu. Prezentować je jako alternatywne hipotezy, nie jako wszystkie możliwe rozwiązania.
+- [ ] Pokazywać surowe wyjścia sił względem progu aktywacji i sprawdzić wpływ progu na walidacji (D-031; zastępuje kalibrację softmax). Odległość od progu nie jest miarą całkowitej niepewności rozwiązania.
+  > **Realizacja:** częściowo: `evaluation/model_metrics.threshold_sweep`, `evaluation/diagnostics.network_outputs`, wykresy w aplikacji; brak ostrzeżeń dla wartości bliskich progu.
+- [ ] Wykorzystać wyniki z różnych startów klasycznego solvera do znalezienia różnych konfiguracji o podobnym residualu. Prezentować je jako alternatywne hipotezy, nie jako wszystkie możliwe rozwiązania.
 - [ ] Opcjonalnie wytrenować ensemble z 3–5 seedów, raportować rozrzut rekonstrukcji i parametrów (dla sił porównywać dopasowane pozycje lub przypadki zgodnego `K`). Jeśli mają to być przedziały predykcyjne, skalibrować je i zmierzyć empiryczne pokrycie na niezależnym zbiorze. Rozrzut ensemble sam w sobie nie jest gwarantowanym przedziałem ufności.
 - [ ] Utworzyć osobny zestaw przykładów niejednoznacznych z etapu 3 i sprawdzić, czy system zgłasza ostrzeżenia. Niski residual nie gwarantuje prawidłowej identyfikacji sił.
 
@@ -529,8 +528,8 @@ Dane z CSV w MVP powinny odpowiadać zdefiniowanym 12 pozycjom i jednostkom. Prz
 
 Najważniejsza część aplikacji to modele AI i wizualizacja ich działania; kalkulator i zabawa siłami są na drugim miejscu.
 
-- [x] Zmiana hiperparametrów z poziomu aplikacji (architektura, aktywacja, dropout, LR, weight decay, batch, epoki, early stopping, harmonogram LR, wagi straty, augmentacja szumu/układów/awarii, część danych, seed) i trening nowych modeli w tle z podglądem krzywych na żywo oraz przyciskiem zatrzymania.
-- [x] Wykresy przebiegu uczenia (strata train/val, trafność, MAE sił, LR) i skuteczności (macierz pomyłek K, trafność per K, wykresy parytetu sił i położeń, histogramy błędów, odporność na szum, kalibracja softmax, profil błędu Virtual Sensing wzdłuż belki).
+- [x] Zmiana hiperparametrów z poziomu aplikacji (architektura, aktywacja, dropout, LR, weight decay, batch, epoki, early stopping, harmonogram LR, wagi i δ straty, próg aktywacji sił, augmentacja szumu/układów/awarii, część danych, seed) i trening nowych modeli w tle z podglądem krzywych na żywo oraz przyciskiem zatrzymania.
+- [x] Wykresy przebiegu uczenia (strata train/val, trafność, MAE sił, LR) i skuteczności (macierz pomyłek liczby sił, trafność per K, wpływ progu aktywacji, wykresy parytetu sił i położeń, histogramy błędów, odporność na szum, profil błędu Virtual Sensing wzdłuż belki).
 - [x] **Biblioteka najlepszych modeli:** zapis wybranego przebiegu z nazwą i notatką wraz z wagami, hiperparametrami, historią, wynikami ewaluacji, wykresami PNG i kartą `README.md`; szybki powrót do modelu i **przełączanie modelu aktywnego** używanego na stronach testowania (zapamiętywane między uruchomieniami).
 - [x] Porównanie wielu modeli: nakładanie krzywych uczenia i odporności na szum, tabela hiperparametrów i metryk walidacyjnych.
 - [x] Ręczna weryfikacja w przeglądarce treningu w tle (fragment odświeżany co 1 s) i dopracowanie wyglądu; zrzuty ekranu do raportu.

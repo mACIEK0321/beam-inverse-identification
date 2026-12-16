@@ -38,6 +38,16 @@ def load_run(run):
     return _load(str(run.checkpoint), run.checkpoint.stat().st_mtime_ns)
 
 
+def threshold_input(run, model, container=st):
+    """Activation threshold of one model; starts at the stored value and is shared by all pages."""
+    key = f"w_threshold_{run.key}"
+    init(key, model.activation_threshold)
+    return container.number_input(
+        "Próg aktywacji siły [N]", 0.0, float(model.domain["F"][1]), step=0.5, key=key,
+        help="Wyjście sieci poniżej progu oznacza brak siły: jej wartość i położenie są zerowane. Liczba sił to liczba "
+             f"wyjść, które osiągają próg. Wartość zapisana z modelem: {model.activation_threshold:g} N.")
+
+
 def beam_sidebar(cfg):
     with st.sidebar:
         st.header("Belka")
@@ -145,6 +155,7 @@ class Scenario:
     prep: dict
     scales: NoiseScales
     prediction: object
+    threshold: float
     inferred: BeamCase
     time_ms: float
 
@@ -162,12 +173,13 @@ def identification_scenario(title, caption):
     with st.sidebar:
         st.header("Model AI")
     run = model_picker("loads", "Identyfikator obciążeń")
+    model, prep = load_run(run)
+    threshold = threshold_input(run, model, st.sidebar)
     geometry, material = beam_sidebar(cfg)
     init("w_source", "Symulacja")
     source = st.sidebar.radio("Źródło pomiarów", ["Symulacja", "Pomiary CSV"], key="w_source", horizontal=True)
     st.title(title)
     st.caption(caption)
-    model, prep = load_run(run)
     scales = NoiseScales(**prep["scales"])
     truth = None
     if source == "Symulacja":
@@ -194,7 +206,7 @@ def identification_scenario(title, caption):
             st.error(str(err))
             st.stop()
     started = time.perf_counter()
-    prediction = identify(model, prep, geometry, material, obs)
+    prediction = identify(model, prep, geometry, material, obs, threshold)
     elapsed = 1000 * (time.perf_counter() - started)
-    return Scenario(cfg, geometry, material, truth, obs, run, model, prep, scales, prediction,
+    return Scenario(cfg, geometry, material, truth, obs, run, model, prep, scales, prediction, threshold,
                     prediction.to_case(BeamCase(geometry, material)), elapsed)
