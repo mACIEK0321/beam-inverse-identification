@@ -26,6 +26,8 @@ class FakeGitHub:
         return dict(self.objects[tree_sha]["files"]) if tree_sha else {}
 
     def call(self, method, path, payload=None):
+        if method == "GET" and path == "":
+            return {}  # the repository is visible to the token
         if method == "GET" and path.startswith("git/ref/heads/"):
             sha = self.refs.get(path.removeprefix("git/ref/heads/"))
             return {"object": {"sha": sha}} if sha else None
@@ -155,3 +157,12 @@ def test_store_errors_do_not_break_the_app(monkeypatch, tmp_path):
     monkeypatch.setattr(Store, "call", offline)
     assert shared_store.restore(tmp_path) is None
     assert "offline" in shared_store.STATUS["error"]
+
+
+def test_token_without_access_is_reported_instead_of_an_empty_store(monkeypatch, tmp_path):
+    """GitHub hides a private repository behind 404, also for its branch."""
+    monkeypatch.setenv("MODEL_STORE_REPO", "team/models")
+    monkeypatch.setenv("MODEL_STORE_TOKEN", "valid-but-not-for-this-repository")
+    monkeypatch.setattr(Store, "call", lambda self, method, path, payload=None: None)
+    assert shared_store.restore(tmp_path) is None
+    assert "nie ma dostępu" in shared_store.STATUS["error"]

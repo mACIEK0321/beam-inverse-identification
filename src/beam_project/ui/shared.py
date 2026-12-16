@@ -46,6 +46,6 @@ def sidebar_status():
                      help="Pobiera modele wytrenowane lub zapisane przez innych od uruchomienia serwera."):
             with st.spinner("Pobieranie…"):
                 count = shared_store.restore()
-            if count:
-                st.toast(f"Pobrano {count} plików.")
+            if count is not None:  # None: the error is shown above after the rerun
+                st.toast(f"Pobrano {count} plików." if count else "Brak nowych modeli w magazynie.")
             st.rerun()

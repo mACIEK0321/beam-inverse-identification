@@ -55,6 +55,8 @@ Konfiguracja wymaga tokenu GitHub:
 
 3. Przy uruchomieniu lokalnym wklej te same dwie linie do `.streamlit/secrets.toml`. Ten plik jest w `.gitignore`. Wtedy także modele trenowane lokalnie trafiają do zespołu.
 
+Jeśli panel boczny zgłasza, że token nie ma dostępu do repozytorium, sprawdź na GitHubie, czy w *Repository access* tokenu jest wybrane `beam-inverse-identification-models`.
+
 Bez tych sekretów aplikacja działa jak wcześniej, z modelami zapisanymi tylko na danym komputerze lub serwerze.
 
 ## Odtworzenie danych i sprawdzeń

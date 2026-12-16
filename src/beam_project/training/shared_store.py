@@ -21,6 +21,7 @@ import hashlib
 import os
 import threading
 import time
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -62,13 +63,22 @@ class Store:
     # ------------------------------------------------------------------ HTTP (replaced by a fake in tests)
 
     def call(self, method, path, payload=None):
-        """One GitHub REST call on the repository; returns the decoded JSON, or None for 404 on GET/PATCH."""
+        """One GitHub REST call on the repository (``path=""``: the repository itself); returns the decoded JSON, or None for 404 on GET/PATCH."""
         import requests
 
-        response = requests.request(
-            method, f"{API}/repos/{self.repo}/{path}", json=payload, timeout=120,
-            headers={"Authorization": f"Bearer {self.token}", "Accept": "application/vnd.github+json",
-                     "X-GitHub-Api-Version": "2022-11-28"})
+        url = f"{API}/repos/{self.repo}/{path}".rstrip("/")
+        headers = {"Authorization": f"Bearer {self.token}", "Accept": "application/vnd.github+json",
+                   "X-GitHub-Api-Version": "2022-11-28"}
+        attempts = 4 if method == "GET" else 1  # reads are safe to repeat after a dropped connection
+        for attempt in range(attempts):
+            try:
+                response = requests.request(method, url, json=payload, headers=headers,
+                                            timeout=(15, 30) if method == "GET" else (15, 120))
+                break
+            except (requests.ConnectionError, requests.Timeout):
+                if attempt == attempts - 1:
+                    raise
+                time.sleep(attempt + 1)
         if response.status_code == 404:
             return None
         if response.status_code == 422 and method == "PATCH":
@@ -81,7 +91,14 @@ class Store:
 
     def _head(self):
         ref = self.call("GET", f"git/ref/heads/{self.branch}")
-        return ref["object"]["sha"] if ref else None
+        if ref:
+            return ref["object"]["sha"]
+        # GitHub answers 404 both for a missing branch and for a private repository the token cannot see;
+        # without this check the second case looked like a successful synchronisation of an empty store.
+        if self.call("GET", "") is None:
+            raise StoreError(f"token nie ma dostępu do repozytorium {self.repo} (GitHub 404). W ustawieniach tokenu "
+                             "wybierz to repozytorium i uprawnienie Contents: Read and write")
+        return None
 
     def remote_files(self, head=None):
         """``{path: blob sha}`` of the shared folders at the branch head (empty when the branch is new)."""
@@ -96,16 +113,21 @@ class Store:
 
     def pull(self):
         """Download files that are missing locally or differ; local-only files are kept. Returns their count."""
-        count = 0
-        for rel, sha in self.remote_files().items():
+        def outdated(rel, sha):
             target = self.root / rel
-            if target.is_file() and git_blob_sha(target.read_bytes()) == sha:
-                continue
-            blob = self.call("GET", f"git/blobs/{sha}")
+            return not (target.is_file() and git_blob_sha(target.read_bytes()) == sha)
+
+        def download(item):
+            rel, sha = item
+            data = base64.b64decode(self.call("GET", f"git/blobs/{sha}")["content"])
+            target = self.root / rel
             target.parent.mkdir(parents=True, exist_ok=True)
-            target.write_bytes(base64.b64decode(blob["content"]))
-            count += 1
-        return count
+            target.write_bytes(data)
+
+        files = [item for item in self.remote_files().items() if outdated(*item)]
+        with ThreadPoolExecutor(8) as pool:  # one request per file: sequentially 140 files took minutes
+            list(pool.map(download, files))
+        return len(files)
 
     # ------------------------------------------------------------------ publish
 

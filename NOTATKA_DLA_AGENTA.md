@@ -1,6 +1,6 @@
 # Notatka przekazania (2026-12-16)
 
-Przeczytaj `CLAUDE.md`, a potem D-027, D-030, D-031 i D-032 w `DECISIONS.md`. Stan: `python -m pytest -q` daje 166 passed.
+Przeczytaj `CLAUDE.md`, a potem D-027, D-030, D-031 i D-032 w `DECISIONS.md`. Stan: `python -m pytest -q` daje 167 passed.
 
 Projekt ma jeden model AI: identyfikator obciążeń. Detektor osłabienia sztywności usunięto 2026-12-15 (D-030). Nie przywracaj go.
 
